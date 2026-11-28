@@ -62,9 +62,9 @@ chmod +x build.sh
 ```
 
 编译产物：
-- `LCSwitcher.dylib`（arm64，已 `strip -x` 并 Ad-Hoc 签名，~190 KB）
+- `LCSwitcher.dylib`（arm64，已 `strip -x` 并 Ad-Hoc 签名，~225 KB）
 - `LCSwitcher.plist`
-- `LCSwitcher_1.2.0_iphoneos-arm.deb`
+- `LCSwitcher_1.3.3_iphoneos-arm.deb`
 - `LCSwitcher.zip`
 
 ---
