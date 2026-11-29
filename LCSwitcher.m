@@ -39,6 +39,16 @@ static BOOL gScaleHooksInstalled = NO;
 static BOOL gIsApplyingWindowScale = NO;
 static BOOL gIsMultitaskHostMode = NO;
 static BOOL gMultitaskHooksInstalled = NO;
+
+// 多任务界面形态：宿主设置 GnoixMultitask_SwitcherForm = "cards" 时用卡片切换器；
+// 缺省为 "sidebar"，保留原有侧边栏抽屉行为。
+static BOOL LCUsesTaskCardsSwitcherForm(void) {
+    id value = [[NSUserDefaults standardUserDefaults] objectForKey:@"GnoixMultitask_SwitcherForm"];
+    if ([value isKindOfClass:[NSString class]]) {
+        return [value isEqualToString:@"cards"];
+    }
+    return NO;
+}
 static void LCHideLCMultitaskDockWindow(id dockMgr);
 
 static BOOL LCIsMultitaskExtensionProcess(void) {
@@ -3105,7 +3115,9 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     CGFloat dockY = size.height - safe.bottom - dockHeight - 10.0;
     CGRect dockFrame = CGRectMake(dockMargin, dockY, size.width - dockMargin * 2.0, dockHeight);
     _dockGlass.frame = dockFrame;
-    _dockScroll.frame = CGRectMake(0, 0, dockFrame.size.width, dockFrame.size.height);
+    // _dockScroll 与 _dockGlass 同级挂在 self.view 上，必须使用同一屏幕坐标，
+    // 否则原点停在 (0,0)，图标会全部跑到屏幕左上角。
+    _dockScroll.frame = dockFrame;
 
     CGFloat buttonSide = 44.0;
     CGFloat gap = 16.0;
@@ -3611,7 +3623,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     self.beadView.onTap = ^{
         UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         [feedback impactOccurred];
-        if (gIsMultitaskHostMode) {
+        if (gIsMultitaskHostMode && LCUsesTaskCardsSwitcherForm()) {
             [weakSelf setTaskSwitcherOpen:!weakSelf.isTaskSwitcherOpen animated:YES];
         } else {
             [weakSelf setDrawerOpen:!weakSelf.isDrawerOpen animated:YES];
@@ -3620,7 +3632,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     self.beadView.onSwipeToOpen = ^{
         UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [feedback impactOccurred];
-        if (gIsMultitaskHostMode) {
+        if (gIsMultitaskHostMode && LCUsesTaskCardsSwitcherForm()) {
             [weakSelf setTaskSwitcherOpen:YES animated:YES];
         } else {
             [weakSelf setDrawerOpen:YES animated:YES];
@@ -3687,7 +3699,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         if (swipedInward) {
             gesture.state = UIGestureRecognizerStateCancelled;
             [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-            if (gIsMultitaskHostMode) {
+            if (gIsMultitaskHostMode && LCUsesTaskCardsSwitcherForm()) {
                 [self setTaskSwitcherOpen:YES animated:YES];
             } else {
                 [self setDrawerOpen:YES animated:YES];
