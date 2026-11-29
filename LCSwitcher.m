@@ -3023,22 +3023,22 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         [_dockScroll.trailingAnchor constraintEqualToAnchor:_dockContainer.trailingAnchor],
         [_dockScroll.bottomAnchor constraintEqualToAnchor:_dockContainer.bottomAnchor],
 
-        [_dockStack.topAnchor constraintEqualToAnchor:_dockScroll.topAnchor],
-        [_dockStack.bottomAnchor constraintEqualToAnchor:_dockScroll.bottomAnchor],
-        [_dockStack.leadingAnchor constraintEqualToAnchor:_dockScroll.leadingAnchor],
-        [_dockStack.trailingAnchor constraintEqualToAnchor:_dockScroll.trailingAnchor],
-        [_dockStack.heightAnchor constraintEqualToAnchor:_dockScroll.heightAnchor],
+        [_dockStack.topAnchor constraintEqualToAnchor:_dockScroll.contentLayoutGuide.topAnchor],
+        [_dockStack.bottomAnchor constraintEqualToAnchor:_dockScroll.contentLayoutGuide.bottomAnchor],
+        [_dockStack.leadingAnchor constraintEqualToAnchor:_dockScroll.contentLayoutGuide.leadingAnchor],
+        [_dockStack.trailingAnchor constraintEqualToAnchor:_dockScroll.contentLayoutGuide.trailingAnchor],
+        [_dockStack.heightAnchor constraintEqualToAnchor:_dockScroll.frameLayoutGuide.heightAnchor],
 
         [_cardsScroll.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:14],
         [_cardsScroll.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [_cardsScroll.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [_cardsScroll.bottomAnchor constraintEqualToAnchor:_dockContainer.topAnchor constant:-14],
 
-        [_cardsStack.topAnchor constraintEqualToAnchor:_cardsScroll.topAnchor],
-        [_cardsStack.bottomAnchor constraintEqualToAnchor:_cardsScroll.bottomAnchor],
-        [_cardsStack.leadingAnchor constraintEqualToAnchor:_cardsScroll.leadingAnchor],
-        [_cardsStack.trailingAnchor constraintEqualToAnchor:_cardsScroll.trailingAnchor],
-        [_cardsStack.heightAnchor constraintEqualToAnchor:_cardsScroll.heightAnchor],
+        [_cardsStack.topAnchor constraintEqualToAnchor:_cardsScroll.contentLayoutGuide.topAnchor],
+        [_cardsStack.bottomAnchor constraintEqualToAnchor:_cardsScroll.contentLayoutGuide.bottomAnchor],
+        [_cardsStack.leadingAnchor constraintEqualToAnchor:_cardsScroll.contentLayoutGuide.leadingAnchor],
+        [_cardsStack.trailingAnchor constraintEqualToAnchor:_cardsScroll.contentLayoutGuide.trailingAnchor],
+        [_cardsStack.heightAnchor constraintEqualToAnchor:_cardsScroll.frameLayoutGuide.heightAnchor],
 
         [_emptyLabel.centerXAnchor constraintEqualToAnchor:_cardsScroll.centerXAnchor],
         [_emptyLabel.centerYAnchor constraintEqualToAnchor:_cardsScroll.centerYAnchor],
@@ -3142,7 +3142,6 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         objc_setAssociatedObject(card, @selector(handleCardTap:), app, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [card addTarget:self action:@selector(handleCardTap:) forControlEvents:UIControlEventTouchUpInside];
         [card.widthAnchor constraintEqualToConstant:216].active = YES;
-        [card.heightAnchor constraintEqualToAnchor:_cardsScroll.heightAnchor].active = YES;
 
         UIView *icon = [self makeIconViewForApp:app side:104 radius:24];
         [card addSubview:icon];
