@@ -5202,10 +5202,98 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
     });
 }
 
+// MARK: - 桌面快捷方式 URL 直达（客态进程内接管）
+//
+// 单开客态进程运行的是 LiveContainerMain 纯净壳，宿主 App 的 Swift 代码并不在其中。
+// gnoix://livecontainer-launch / launch-container 这类桌面快捷方式 URL 会先进到
+// UIApplication 的 _applicationOpenURLAction:payload:origin:，由 TweakLoader 的 guest hook
+// 处理；它只会写入 lcUserDefaults 并重载，不会写宿主的 next_launch_container.plist，
+// 于是新进程被 CrashGuard 判定为异常退出而回到宿主 UI。
+// 这里在 LCSwitcher 里优先接管这类 URL，复用侧边栏同一套交接逻辑后直接切换。
+
+static IMP LCDesktopShortcutPreviousOpenURLIMP = NULL;
+
+static BOOL LCDesktopShortcutIsSwitchURL(NSURL *url) {
+    if (![url isKindOfClass:[NSURL class]]) return NO;
+    NSString *scheme = url.scheme.lowercaseString;
+    if (!([scheme isEqualToString:@"gnoix"] || [scheme isEqualToString:@"livecontainer"])) return NO;
+    NSString *host = url.host.lowercaseString;
+    return [host isEqualToString:@"livecontainer-launch"]
+        || [host isEqualToString:@"launch-container"]
+        || [host isEqualToString:@"launch"];
+}
+
+static BOOL LCDesktopShortcutConsume(NSURL *url) {
+    if (!LCDesktopShortcutIsSwitchURL(url)) return NO;
+
+    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *folder = nil;
+    NSString *dataUUID = nil;
+    for (NSURLQueryItem *item in components.queryItems) {
+        NSString *name = item.name.lowercaseString;
+        if (([name isEqualToString:@"bundle-name"] || [name isEqualToString:@"folder-name"] || [name isEqualToString:@"folder"]) && folder.length == 0) {
+            folder = item.value;
+        } else if (([name isEqualToString:@"container-folder-name"] || [name isEqualToString:@"selected-container"]) && dataUUID.length == 0) {
+            dataUUID = item.value;
+        }
+    }
+    if (folder.length == 0) return NO;
+
+    NSString *currentGuest = NSBundle.mainBundle.bundlePath.lastPathComponent;
+    if (currentGuest.length > 0 && [folder caseInsensitiveCompare:currentGuest] == NSOrderedSame) {
+        NSLog(@"[LCSwitcher] 快捷方式目标即当前应用，忽略切换: %@", folder);
+        return YES;
+    }
+
+    if (dataUUID.length == 0) {
+        const char *homeEnv = getenv("LC_HOME_PATH");
+        if (homeEnv) {
+            NSString *plistPath = [NSString stringWithFormat:@"%s/Documents/Applications/%@/LCAppInfo.plist", homeEnv, folder];
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plistPath];
+            if ([info[@"LCDataUUID"] isKindOfClass:[NSString class]]) {
+                dataUUID = info[@"LCDataUUID"];
+            }
+        }
+    }
+
+    NSLog(@"[LCSwitcher] ⚡️ 桌面快捷方式直达切换: %@ (uuid=%@)", folder, dataUUID ?: @"");
+    NSString *requestID = [NSUUID UUID].UUIDString;
+    [LCSwitcher syncLaunchSelectionToHost:folder dataUUID:(dataUUID ?: @"") requestID:requestID isJIT:NO];
+    [LCSwitcher dispatchSwitchToApp:folder dataUUID:(dataUUID ?: @"")];
+    return YES;
+}
+
+static void LCDesktopShortcutOpenURLAction(id self, SEL _cmd, id action, NSDictionary *payload, id origin) {
+    NSURL *url = nil;
+    id raw = [payload isKindOfClass:[NSDictionary class]] ? payload[UIApplicationLaunchOptionsURLKey] : nil;
+    if ([raw isKindOfClass:[NSURL class]]) {
+        url = raw;
+    } else if ([raw isKindOfClass:[NSString class]]) {
+        url = [NSURL URLWithString:raw];
+    }
+    if (LCDesktopShortcutConsume(url)) {
+        return;
+    }
+    if (LCDesktopShortcutPreviousOpenURLIMP) {
+        ((void (*)(id, SEL, id, NSDictionary *, id))LCDesktopShortcutPreviousOpenURLIMP)(self, _cmd, action, payload, origin);
+    }
+}
+
+static void LCDesktopShortcutInstallOpenURLHook(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Method method = class_getInstanceMethod([UIApplication class], NSSelectorFromString(@"_applicationOpenURLAction:payload:origin:"));
+        if (!method) return;
+        LCDesktopShortcutPreviousOpenURLIMP = method_setImplementation(method, (IMP)LCDesktopShortcutOpenURLAction);
+        NSLog(@"[LCSwitcher] ✅ 已挂载桌面快捷方式 URL 直达钩子");
+    });
+}
+
 // MARK: - 动态库构造器入口 (自动监听生命周期 + dlopen 延迟注入立即挂载)
 
 __attribute__((constructor)) static void LCSwitcherInit(void) {
     @autoreleasepool {
+        LCDesktopShortcutInstallOpenURLHook();
         dispatch_async(dispatch_get_main_queue(), ^{
             LCInstallMultitaskSidebarReplacementHooksIfNeeded();
             [LCSwitcher setupIfNeeded];
