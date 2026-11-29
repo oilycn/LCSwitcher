@@ -3633,6 +3633,12 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
 
     // 2.5 多任务切换器使用独立窗口，这里只监听会话变化
     __weak typeof(self) weakSessionsSelf = self;
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"GnoixTaskSwitcherDidDismiss"
+                                                     object:nil
+                                                      queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(__unused NSNotification *note) {
+        weakSessionsSelf.isTaskSwitcherOpen = NO;
+    }];
     self.sessionsObserver = [[NSNotificationCenter defaultCenter] addObserverForName:@"GnoixMultitaskSessionsDidChange"
                                                                              object:nil
                                                                               queue:[NSOperationQueue mainQueue]
@@ -4178,6 +4184,20 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
 // MARK: - 多任务卡片切换器（独立窗口：运行卡片 + 全部应用 Dock）
 
 - (void)setTaskSwitcherOpen:(BOOL)open animated:(BOOL)animated {
+    // 卡片形态由宿主实现：直接复用真实运行窗口，避免截图导致画面缺失
+    if (gIsMultitaskHostMode && LCUsesTaskCardsSwitcherForm()) {
+        id gnoix = LCGnoixBridge();
+        SEL sel = NSSelectorFromString(open ? @"presentTaskSwitcher" : @"dismissTaskSwitcher");
+        if (gnoix && [gnoix respondsToSelector:sel]) {
+            ((void (*)(id, SEL))objc_msgSend)(gnoix, sel);
+            self.isTaskSwitcherOpen = open;
+            // 切换器本身已经占据屏幕，微珠淡出避免浮在上面
+            [UIView animateWithDuration:0.18 animations:^{
+                self.beadView.alpha = open ? 0.0 : self->_sharedCollapsedOpacity;
+            }];
+            return;
+        }
+    }
     if (open) {
         [self presentTaskSwitcherAnimated:animated];
     } else {
