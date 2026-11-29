@@ -2893,15 +2893,29 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 - (void)setActive:(BOOL)active;
 @end
 
-@implementation LCTaskCardView
+@implementation LCTaskCardView {
+    CAGradientLayer *_scrim;
+}
 
 - (instancetype)initWithApp:(LCSwitcherAppInfo *)app active:(BOOL)active {
     self = [super initWithFrame:CGRectZero];
     if (self) {
         _app = app;
-        self.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.09];
-        self.layer.cornerRadius = 30.0;
+        self.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+        self.layer.cornerRadius = 34.0;
         self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.34;
+        self.layer.shadowRadius = 18.0;
+        self.layer.shadowOffset = CGSizeMake(0, 10.0);
+
+        _scrim = [CAGradientLayer layer];
+        _scrim.colors = @[(id)[UIColor colorWithWhite:0.0 alpha:0.0].CGColor,
+                          (id)[UIColor colorWithWhite:0.0 alpha:0.46].CGColor];
+        _scrim.locations = @[@0.52, @1.0];
+        _scrim.cornerRadius = 34.0;
+        _scrim.masksToBounds = YES;
+        [self.layer addSublayer:_scrim];
 
         _iconView = [[UIImageView alloc] initWithImage:app.icon];
         _iconView.contentMode = UIViewContentModeScaleAspectFill;
@@ -2912,8 +2926,8 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
         _nameLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _nameLabel.text = app.name.length ? app.name : app.folderName;
-        _nameLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-        _nameLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.95];
+        _nameLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        _nameLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.96];
         _nameLabel.textAlignment = NSTextAlignmentCenter;
         _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         [self addSubview:_nameLabel];
@@ -2934,19 +2948,25 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
                                     : [UIColor colorWithWhite:1.0 alpha:0.13].CGColor;
     self.statusLabel.text = active ? @"正在使用" : @"运行中";
     self.statusLabel.textColor = active ? [UIColor colorWithRed:0.45 green:0.72 blue:1.0 alpha:1.0]
-                                        : [UIColor colorWithWhite:1.0 alpha:0.45];
+                                        : [UIColor colorWithWhite:1.0 alpha:0.55];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
-    CGFloat side = MIN(92.0, w * 0.44);
-    CGFloat centerY = h * 0.5 - 34.0;
-    self.iconView.frame = CGRectMake((w - side) / 2.0, centerY - side / 2.0, side, side);
-    self.iconView.layer.cornerRadius = side * 0.24;
-    self.nameLabel.frame = CGRectMake(16.0, CGRectGetMaxY(self.iconView.frame) + 16.0, w - 32.0, 20.0);
-    self.statusLabel.frame = CGRectMake(16.0, CGRectGetMaxY(self.nameLabel.frame) + 5.0, w - 32.0, 15.0);
+
+    _scrim.frame = self.bounds;
+
+    CGFloat side = MIN(108.0, w * 0.46);
+    CGFloat centerY = h * 0.40;
+    _iconView.frame = CGRectMake((w - side) / 2.0, centerY - side / 2.0, side, side);
+    _iconView.layer.cornerRadius = side * 0.235;
+
+    _nameLabel.frame = CGRectMake(18.0, h - 58.0, w - 36.0, 22.0);
+    _statusLabel.frame = CGRectMake(18.0, h - 33.0, w - 36.0, 15.0);
+
+    self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:34.0].CGPath;
 }
 
 @end
@@ -3029,6 +3049,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     UIEdgeInsets _laidOutInsets;
     NSUInteger _selectedIndex;
     LCTaskCardView *_panningCard;
+    CGFloat _panBaseScale;
     BOOL _closing;
 }
 
@@ -3058,6 +3079,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _cardsScroll.decelerationRate = UIScrollViewDecelerationRateFast;
     _cardsScroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     _cardsScroll.delegate = self;
+    _cardsScroll.clipsToBounds = NO;
     [self.view addSubview:_cardsScroll];
 
     _emptyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -3109,24 +3131,26 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _laidOutSize = size;
     _laidOutInsets = safe;
 
-    // Dock：小号图标条，位于安全区上方
-    CGFloat dockHeight = 62.0;
-    CGFloat dockMargin = 16.0;
-    CGFloat dockY = size.height - safe.bottom - dockHeight - 10.0;
+    // Dock：小号图标条，位于安全区上方；图标完整包在玻璃条内
+    CGFloat dockHeight = 74.0;
+    CGFloat dockMargin = 14.0;
+    CGFloat dockY = size.height - safe.bottom - dockHeight - 8.0;
     CGRect dockFrame = CGRectMake(dockMargin, dockY, size.width - dockMargin * 2.0, dockHeight);
     _dockGlass.frame = dockFrame;
+    _dockGlass.layer.cornerRadius = 24.0;
     // _dockScroll 与 _dockGlass 同级挂在 self.view 上，必须使用同一屏幕坐标，
     // 否则原点停在 (0,0)，图标会全部跑到屏幕左上角。
     _dockScroll.frame = dockFrame;
 
-    CGFloat buttonSide = 44.0;
-    CGFloat gap = 16.0;
-    CGFloat pad = 14.0;
-    CGFloat dockContentWidth = pad * 2.0 + _dockButtons.count * buttonSide + MAX(0, (NSInteger)_dockButtons.count - 1) * gap;
-    _dockScroll.contentSize = CGSizeMake(MAX(dockContentWidth, dockFrame.size.width), dockFrame.size.height);
+    CGFloat buttonSide = 52.0;
+    CGFloat gap = 18.0;
+    CGFloat pad = 22.0;
+    CGFloat itemsWidth = _dockButtons.count * buttonSide + MAX(0, (NSInteger)_dockButtons.count - 1) * gap;
+    CGFloat startX = MAX(pad, (dockFrame.size.width - itemsWidth) / 2.0);
+    _dockScroll.contentSize = CGSizeMake(MAX(dockFrame.size.width, startX * 2.0 + itemsWidth), dockFrame.size.height);
     CGFloat buttonY = (dockFrame.size.height - buttonSide) / 2.0;
     for (NSUInteger i = 0; i < _dockButtons.count; i++) {
-        _dockButtons[i].frame = CGRectMake(pad + i * (buttonSide + gap), buttonY, buttonSide, buttonSide);
+        _dockButtons[i].frame = CGRectMake(startX + i * (buttonSide + gap), buttonY, buttonSide, buttonSide);
     }
 
     // 卡片：折叠在屏幕中部，左右露出相邻卡片
@@ -3135,9 +3159,9 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     CGFloat cardsHeight = MAX(cardsBottom - cardsTop, 220.0);
     _cardsScroll.frame = CGRectMake(0, cardsTop, size.width, cardsHeight);
 
-    _cardWidth = MIN(MAX(size.width * 0.62, 210.0), 286.0);
-    _cardHeight = cardsHeight * 0.78;
-    _stride = _cardWidth + 20.0;
+    _cardWidth = MIN(MAX(size.width * 0.66, 224.0), 300.0);
+    _cardHeight = cardsHeight * 0.86;
+    _stride = _cardWidth + 14.0;
     _sideInset = (size.width - _cardWidth) / 2.0;
 
     CGFloat cardY = (cardsHeight - _cardHeight) / 2.0;
@@ -3146,7 +3170,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         _cards[i].transform = CGAffineTransformIdentity;
     }
     CGFloat contentWidth = _cards.count
-        ? _sideInset * 2.0 + _cards.count * _cardWidth + (_cards.count - 1) * 20.0
+        ? _sideInset * 2.0 + _cards.count * _cardWidth + (_cards.count - 1) * 14.0
         : size.width;
     _cardsScroll.contentSize = CGSizeMake(MAX(contentWidth, size.width), cardsHeight);
 
@@ -3245,16 +3269,30 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     }];
 }
 
+- (CGFloat)centerDistanceRatioForCard:(LCTaskCardView *)card {
+    if (_stride <= 1.0) return 0.0;
+    CGFloat centerX = _cardsScroll.contentOffset.x + _cardsScroll.bounds.size.width * 0.5;
+    return MIN(1.0, fabs(card.center.x - centerX) / _stride);
+}
+
+- (CGAffineTransform)restingTransformForCard:(LCTaskCardView *)card {
+    CGFloat t = [self centerDistanceRatioForCard:card];
+    CGFloat scale = 1.0 - 0.11 * t;
+    CGAffineTransform transform = CGAffineTransformMakeScale(scale, scale);
+    transform.tx = 0.0;
+    // 侧边卡片略向下沉，形成 iOS 后台那种层叠纵深
+    transform.ty = 12.0 * t;
+    return transform;
+}
+
 - (void)applyCardTransforms {
     if (!_cards.count || _stride <= 1.0) return;
-    CGFloat centerX = _cardsScroll.contentOffset.x + _cardsScroll.bounds.size.width * 0.5;
     for (LCTaskCardView *card in _cards) {
         if (card == _panningCard) continue;
-        CGFloat distance = fabs(card.center.x - centerX);
-        CGFloat t = MIN(1.0, distance / _stride);
-        CGFloat scale = 1.0 - 0.08 * t;
-        card.transform = CGAffineTransformMakeScale(scale, scale);
-        card.alpha = 1.0 - 0.25 * t;
+        CGFloat t = [self centerDistanceRatioForCard:card];
+        card.transform = [self restingTransformForCard:card];
+        card.alpha = 1.0 - 0.10 * t;
+        card.layer.zPosition = 100.0 - t * 50.0;
     }
 }
 
@@ -3338,12 +3376,19 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
     if (gesture.state == UIGestureRecognizerStateBegan) {
         _panningCard = card;
+        _panBaseScale = 1.0 - 0.11 * [self centerDistanceRatioForCard:card];
+        card.layer.zPosition = 300.0;
         [card.layer removeAllAnimations];
     } else if (gesture.state == UIGestureRecognizerStateChanged) {
         CGPoint translation = [gesture translationInView:self.view];
         CGFloat offset = MIN(0.0, translation.y);
-        card.transform = CGAffineTransformMakeTranslation(0, offset * 0.92);
-        card.alpha = MAX(0.15, 1.0 + offset / 520.0);
+        // 上滑时保留当前静止缩放，再叠加轻微收缩，避免动画突然“弹回原尺寸”
+        CGFloat scale = _panBaseScale * (1.0 + offset / 2600.0);
+        CGAffineTransform transform = CGAffineTransformMakeScale(scale, scale);
+        transform.tx = 0.0;
+        transform.ty = offset * 0.94;
+        card.transform = transform;
+        card.alpha = MAX(0.18, 1.0 + offset / 560.0);
     } else if (gesture.state == UIGestureRecognizerStateEnded ||
                gesture.state == UIGestureRecognizerStateCancelled) {
         CGPoint translation = [gesture translationInView:self.view];
@@ -3353,25 +3398,30 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         if (shouldClose && !_closing) {
             _closing = YES;
             LCSwitcherAppInfo *app = card.app;
-            [UIView animateWithDuration:0.24
+            [UIView animateWithDuration:0.26
                                   delay:0
-                                options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
+                                options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
                              animations:^{
-                card.transform = CGAffineTransformMakeTranslation(0, -CGRectGetHeight(card.bounds) * 1.08);
+                CGAffineTransform transform = CGAffineTransformMakeScale(self->_panBaseScale * 0.92,
+                                                                        self->_panBaseScale * 0.92);
+                transform.tx = 0.0;
+                transform.ty = -CGRectGetHeight(card.bounds) * 1.15;
+                card.transform = transform;
                 card.alpha = 0.0;
             } completion:^(BOOL finished) {
                 self->_closing = NO;
                 if (self.onCloseApp && app) self.onCloseApp(app);
             }];
         } else {
-            [UIView animateWithDuration:0.42
+            CGAffineTransform resting = [self restingTransformForCard:card];
+            [UIView animateWithDuration:0.45
                                   delay:0
-                 usingSpringWithDamping:0.78
-                  initialSpringVelocity:0.3
+                 usingSpringWithDamping:0.76
+                  initialSpringVelocity:0.45
                                 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
                              animations:^{
-                card.transform = CGAffineTransformIdentity;
-                card.alpha = 1.0;
+                card.transform = resting;
+                card.alpha = 1.0 - 0.10 * [self centerDistanceRatioForCard:card];
             } completion:^(BOOL finished) {
                 [self applyCardTransforms];
             }];
