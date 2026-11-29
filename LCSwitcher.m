@@ -2872,10 +2872,411 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
 // MARK: - 单任务透明穿透悬浮窗口 (LCSwitcherOverlayWindow)
 
+// MARK: - 多任务卡片切换器（中间：运行中应用卡片；底部：全部应用 Dock）
+
+@interface LCTaskSwitcherView : UIView
+@property (nonatomic, copy, nullable) void (^onDismiss)(void);
+@property (nonatomic, copy, nullable) void (^onSelectApp)(LCSwitcherAppInfo *app);
+@property (nonatomic, copy, nullable) void (^onCloseApp)(LCSwitcherAppInfo *app);
+@property (nonatomic, copy, nullable) void (^onUserInteraction)(void);
+@property (nonatomic, assign, readonly) BOOL isOpen;
+
+- (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps
+          runningUUIDs:(NSSet<NSString *> *)runningUUIDs
+           focusedUUID:(nullable NSString *)focusedUUID;
+- (void)setOpen:(BOOL)open animated:(BOOL)animated;
+@end
+
+@implementation LCTaskSwitcherView {
+    UIVisualEffectView *_blurView;
+    UIControl *_backdrop;
+    UILabel *_titleLabel;
+    UIButton *_closeButton;
+    UIScrollView *_cardsScroll;
+    UIStackView *_cardsStack;
+    UILabel *_emptyLabel;
+    UIView *_dockContainer;
+    UIVisualEffectView *_dockBlur;
+    UIScrollView *_dockScroll;
+    UIStackView *_dockStack;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.alpha = 0.0;
+        self.hidden = YES;
+        self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+
+        _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        _blurView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_blurView];
+
+        _backdrop = [[UIControl alloc] initWithFrame:CGRectZero];
+        _backdrop.translatesAutoresizingMaskIntoConstraints = NO;
+        _backdrop.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
+        [_backdrop addTarget:self action:@selector(handleBackdropTap) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_backdrop];
+
+        _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _titleLabel.text = @"后台应用";
+        _titleLabel.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+        _titleLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.92];
+        [self addSubview:_titleLabel];
+
+        _closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [_closeButton setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
+        _closeButton.tintColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+        [_closeButton addTarget:self action:@selector(handleBackdropTap) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_closeButton];
+
+        _cardsScroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
+        _cardsScroll.translatesAutoresizingMaskIntoConstraints = NO;
+        _cardsScroll.showsHorizontalScrollIndicator = NO;
+        _cardsScroll.alwaysBounceHorizontal = YES;
+        _cardsScroll.contentInset = UIEdgeInsetsMake(0, 24, 0, 24);
+        [self addSubview:_cardsScroll];
+
+        _cardsStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+        _cardsStack.translatesAutoresizingMaskIntoConstraints = NO;
+        _cardsStack.axis = UILayoutConstraintAxisHorizontal;
+        _cardsStack.alignment = UIStackViewAlignmentFill;
+        _cardsStack.spacing = 14;
+        [_cardsScroll addSubview:_cardsStack];
+
+        _emptyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _emptyLabel.text = @"暂无运行中的应用";
+        _emptyLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        _emptyLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.45];
+        _emptyLabel.textAlignment = NSTextAlignmentCenter;
+        [self addSubview:_emptyLabel];
+
+        _dockContainer = [[UIView alloc] initWithFrame:CGRectZero];
+        _dockContainer.translatesAutoresizingMaskIntoConstraints = NO;
+        _dockContainer.clipsToBounds = YES;
+        _dockContainer.layer.cornerRadius = 28;
+        _dockContainer.layer.cornerCurve = kCACornerCurveContinuous;
+        _dockContainer.layer.borderWidth = 0.5;
+        _dockContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+        [self addSubview:_dockContainer];
+
+        _dockBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        _dockBlur.translatesAutoresizingMaskIntoConstraints = NO;
+        [_dockContainer addSubview:_dockBlur];
+
+        _dockScroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
+        _dockScroll.translatesAutoresizingMaskIntoConstraints = NO;
+        _dockScroll.showsHorizontalScrollIndicator = NO;
+        _dockScroll.alwaysBounceHorizontal = YES;
+        _dockScroll.contentInset = UIEdgeInsetsMake(0, 16, 0, 16);
+        [_dockContainer addSubview:_dockScroll];
+
+        _dockStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+        _dockStack.translatesAutoresizingMaskIntoConstraints = NO;
+        _dockStack.axis = UILayoutConstraintAxisHorizontal;
+        _dockStack.alignment = UIStackViewAlignmentCenter;
+        _dockStack.spacing = 18;
+        [_dockScroll addSubview:_dockStack];
+
+        [self installConstraints];
+    }
+    return self;
+}
+
+- (void)installConstraints {
+    UILayoutGuide *safe = self.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_blurView.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [_blurView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [_blurView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [_blurView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+
+        [_backdrop.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [_backdrop.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [_backdrop.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [_backdrop.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+
+        [_titleLabel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:18],
+        [_titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:26],
+
+        [_closeButton.centerYAnchor constraintEqualToAnchor:_titleLabel.centerYAnchor],
+        [_closeButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-22],
+        [_closeButton.widthAnchor constraintEqualToConstant:30],
+        [_closeButton.heightAnchor constraintEqualToConstant:30],
+
+        [_dockContainer.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
+        [_dockContainer.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+        [_dockContainer.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+        [_dockContainer.heightAnchor constraintEqualToConstant:104],
+
+        [_dockBlur.topAnchor constraintEqualToAnchor:_dockContainer.topAnchor],
+        [_dockBlur.leadingAnchor constraintEqualToAnchor:_dockContainer.leadingAnchor],
+        [_dockBlur.trailingAnchor constraintEqualToAnchor:_dockContainer.trailingAnchor],
+        [_dockBlur.bottomAnchor constraintEqualToAnchor:_dockContainer.bottomAnchor],
+
+        [_dockScroll.topAnchor constraintEqualToAnchor:_dockContainer.topAnchor],
+        [_dockScroll.leadingAnchor constraintEqualToAnchor:_dockContainer.leadingAnchor],
+        [_dockScroll.trailingAnchor constraintEqualToAnchor:_dockContainer.trailingAnchor],
+        [_dockScroll.bottomAnchor constraintEqualToAnchor:_dockContainer.bottomAnchor],
+
+        [_dockStack.topAnchor constraintEqualToAnchor:_dockScroll.topAnchor],
+        [_dockStack.bottomAnchor constraintEqualToAnchor:_dockScroll.bottomAnchor],
+        [_dockStack.leadingAnchor constraintEqualToAnchor:_dockScroll.leadingAnchor],
+        [_dockStack.trailingAnchor constraintEqualToAnchor:_dockScroll.trailingAnchor],
+        [_dockStack.heightAnchor constraintEqualToAnchor:_dockScroll.heightAnchor],
+
+        [_cardsScroll.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:14],
+        [_cardsScroll.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [_cardsScroll.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [_cardsScroll.bottomAnchor constraintEqualToAnchor:_dockContainer.topAnchor constant:-14],
+
+        [_cardsStack.topAnchor constraintEqualToAnchor:_cardsScroll.topAnchor],
+        [_cardsStack.bottomAnchor constraintEqualToAnchor:_cardsScroll.bottomAnchor],
+        [_cardsStack.leadingAnchor constraintEqualToAnchor:_cardsScroll.leadingAnchor],
+        [_cardsStack.trailingAnchor constraintEqualToAnchor:_cardsScroll.trailingAnchor],
+        [_cardsStack.heightAnchor constraintEqualToAnchor:_cardsScroll.heightAnchor],
+
+        [_emptyLabel.centerXAnchor constraintEqualToAnchor:_cardsScroll.centerXAnchor],
+        [_emptyLabel.centerYAnchor constraintEqualToAnchor:_cardsScroll.centerYAnchor],
+    ]];
+}
+
+- (BOOL)isOpen {
+    return !self.hidden && self.alpha > 0.01;
+}
+
+- (void)setOpen:(BOOL)open animated:(BOOL)animated {
+    if (open) {
+        self.hidden = NO;
+        self.userInteractionEnabled = YES;
+        [self layoutIfNeeded];
+        _cardsScroll.transform = CGAffineTransformMakeTranslation(0, 36);
+        _cardsScroll.alpha = 0.0;
+    }
+    void (^animations)(void) = ^{
+        self.alpha = open ? 1.0 : 0.0;
+        self->_cardsScroll.transform = open ? CGAffineTransformIdentity : CGAffineTransformMakeTranslation(0, 36);
+        self->_cardsScroll.alpha = open ? 1.0 : 0.0;
+    };
+    void (^completion)(BOOL) = ^(BOOL finished) {
+        if (!open) {
+            self.hidden = YES;
+            self.userInteractionEnabled = NO;
+        }
+    };
+    if (animated) {
+        [UIView animateWithDuration:open ? 0.42 : 0.28
+                              delay:0
+             usingSpringWithDamping:open ? 0.80 : 1.0
+              initialSpringVelocity:open ? 0.4 : 0.0
+                            options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+                         animations:animations
+                         completion:completion];
+    } else {
+        animations();
+        completion(YES);
+    }
+}
+
+- (void)handleBackdropTap {
+    if (self.onUserInteraction) self.onUserInteraction();
+    if (self.onDismiss) self.onDismiss();
+}
+
+- (UIView *)makeIconViewForApp:(LCSwitcherAppInfo *)app side:(CGFloat)side radius:(CGFloat)radius {
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, side, side)];
+    box.translatesAutoresizingMaskIntoConstraints = NO;
+    box.layer.cornerRadius = radius;
+    box.layer.cornerCurve = kCACornerCurveContinuous;
+    box.clipsToBounds = YES;
+    box.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+
+    UIImageView *imageView = [[UIImageView alloc] initWithImage:app.icon];
+    imageView.translatesAutoresizingMaskIntoConstraints = NO;
+    imageView.contentMode = UIViewContentModeScaleAspectFill;
+    [box addSubview:imageView];
+    [NSLayoutConstraint activateConstraints:@[
+        [imageView.topAnchor constraintEqualToAnchor:box.topAnchor],
+        [imageView.leadingAnchor constraintEqualToAnchor:box.leadingAnchor],
+        [imageView.trailingAnchor constraintEqualToAnchor:box.trailingAnchor],
+        [imageView.bottomAnchor constraintEqualToAnchor:box.bottomAnchor],
+    ]];
+    [NSLayoutConstraint activateConstraints:@[
+        [box.widthAnchor constraintEqualToConstant:side],
+        [box.heightAnchor constraintEqualToConstant:side],
+    ]];
+    return box;
+}
+
+- (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps
+          runningUUIDs:(NSSet<NSString *> *)runningUUIDs
+           focusedUUID:(nullable NSString *)focusedUUID {
+    for (UIView *v in _cardsStack.arrangedSubviews.copy) {
+        [_cardsStack removeArrangedSubview:v];
+        [v removeFromSuperview];
+    }
+    for (UIView *v in _dockStack.arrangedSubviews.copy) {
+        [_dockStack removeArrangedSubview:v];
+        [v removeFromSuperview];
+    }
+
+    BOOL anyRunning = NO;
+    for (LCSwitcherAppInfo *app in apps) {
+        if (!runningUUIDs.count || ![runningUUIDs containsObject:app.dataUUID ?: @""]) continue;
+        anyRunning = YES;
+
+        UIControl *card = [[UIControl alloc] initWithFrame:CGRectZero];
+        card.translatesAutoresizingMaskIntoConstraints = NO;
+        card.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+        card.layer.cornerRadius = 24;
+        card.layer.cornerCurve = kCACornerCurveContinuous;
+        BOOL active = focusedUUID.length > 0 && [app.dataUUID isEqualToString:focusedUUID];
+        card.layer.borderWidth = active ? 2.0 : 0.5;
+        card.layer.borderColor = active ? [UIColor colorWithRed:0.36 green:0.64 blue:1.0 alpha:1.0].CGColor
+                                        : [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+        card.tag = (NSInteger)_cardsStack.arrangedSubviews.count;
+        objc_setAssociatedObject(card, @selector(handleCardTap:), app, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [card addTarget:self action:@selector(handleCardTap:) forControlEvents:UIControlEventTouchUpInside];
+        [card.widthAnchor constraintEqualToConstant:216].active = YES;
+        [card.heightAnchor constraintEqualToAnchor:_cardsScroll.heightAnchor].active = YES;
+
+        UIView *icon = [self makeIconViewForApp:app side:104 radius:24];
+        [card addSubview:icon];
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectZero];
+        name.translatesAutoresizingMaskIntoConstraints = NO;
+        name.text = app.name.length ? app.name : app.folderName;
+        name.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        name.textColor = [UIColor colorWithWhite:1.0 alpha:0.95];
+        name.textAlignment = NSTextAlignmentCenter;
+        name.lineBreakMode = NSLineBreakByTruncatingTail;
+        [card addSubview:name];
+
+        UILabel *status = [[UILabel alloc] initWithFrame:CGRectZero];
+        status.translatesAutoresizingMaskIntoConstraints = NO;
+        status.text = active ? @"正在使用" : @"运行中";
+        status.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        status.textColor = active ? [UIColor colorWithRed:0.42 green:0.70 blue:1.0 alpha:1.0]
+                                  : [UIColor colorWithWhite:1.0 alpha:0.5];
+        status.textAlignment = NSTextAlignmentCenter;
+        [card addSubview:status];
+
+        UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+        close.translatesAutoresizingMaskIntoConstraints = NO;
+        [close setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
+        close.tintColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+        objc_setAssociatedObject(close, @selector(handleCardClose:), app, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [close addTarget:self action:@selector(handleCardClose:) forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:close];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.centerYAnchor constraintEqualToAnchor:card.centerYAnchor constant:-36],
+            [icon.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+
+            [name.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:18],
+            [name.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12],
+            [name.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12],
+
+            [status.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:6],
+            [status.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12],
+            [status.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12],
+
+            [close.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+            [close.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+            [close.widthAnchor constraintEqualToConstant:26],
+            [close.heightAnchor constraintEqualToConstant:26],
+        ]];
+
+        [_cardsStack addArrangedSubview:card];
+    }
+
+    _emptyLabel.hidden = anyRunning;
+
+    // 底部 Dock：全部应用
+    for (LCSwitcherAppInfo *app in apps) {
+        UIControl *item = [[UIControl alloc] initWithFrame:CGRectZero];
+        item.translatesAutoresizingMaskIntoConstraints = NO;
+        objc_setAssociatedObject(item, @selector(handleDockTap:), app, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [item addTarget:self action:@selector(handleDockTap:) forControlEvents:UIControlEventTouchUpInside];
+        [item.widthAnchor constraintEqualToConstant:64].active = YES;
+        [item.heightAnchor constraintEqualToConstant:88].active = YES;
+
+        UIView *icon = [self makeIconViewForApp:app side:52 radius:13];
+        [item addSubview:icon];
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectZero];
+        name.translatesAutoresizingMaskIntoConstraints = NO;
+        name.text = app.name.length ? app.name : app.folderName;
+        name.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+        name.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+        name.textAlignment = NSTextAlignmentCenter;
+        name.lineBreakMode = NSLineBreakByTruncatingTail;
+        [item addSubview:name];
+
+        BOOL isRunning = runningUUIDs.count > 0 && [runningUUIDs containsObject:app.dataUUID ?: @""];
+        if (isRunning) {
+            UIView *dot = [[UIView alloc] initWithFrame:CGRectZero];
+            dot.translatesAutoresizingMaskIntoConstraints = NO;
+            dot.backgroundColor = [UIColor colorWithRed:0.30 green:0.82 blue:0.42 alpha:1.0];
+            dot.layer.cornerRadius = 3;
+            [item addSubview:dot];
+            [NSLayoutConstraint activateConstraints:@[
+                [dot.widthAnchor constraintEqualToConstant:6],
+                [dot.heightAnchor constraintEqualToConstant:6],
+                [dot.centerXAnchor constraintEqualToAnchor:icon.trailingAnchor constant:-3],
+                [dot.centerYAnchor constraintEqualToAnchor:icon.topAnchor constant:3],
+            ]];
+        }
+
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.topAnchor constraintEqualToAnchor:item.topAnchor constant:8],
+            [icon.centerXAnchor constraintEqualToAnchor:item.centerXAnchor],
+            [name.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:5],
+            [name.leadingAnchor constraintEqualToAnchor:item.leadingAnchor constant:-2],
+            [name.trailingAnchor constraintEqualToAnchor:item.trailingAnchor constant:2],
+        ]];
+
+        [_dockStack addArrangedSubview:item];
+    }
+}
+
+- (void)handleCardTap:(UIControl *)sender {
+    if (self.onUserInteraction) self.onUserInteraction();
+    LCSwitcherAppInfo *app = objc_getAssociatedObject(sender, @selector(handleCardTap:));
+    if (app && self.onSelectApp) self.onSelectApp(app);
+}
+
+- (void)handleCardClose:(UIButton *)sender {
+    if (self.onUserInteraction) self.onUserInteraction();
+    LCSwitcherAppInfo *app = objc_getAssociatedObject(sender, @selector(handleCardClose:));
+    if (app && self.onCloseApp) self.onCloseApp(app);
+}
+
+- (void)handleDockTap:(UIControl *)sender {
+    if (self.onUserInteraction) self.onUserInteraction();
+    LCSwitcherAppInfo *app = objc_getAssociatedObject(sender, @selector(handleDockTap:));
+    if (app && self.onSelectApp) self.onSelectApp(app);
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit == self) return _backdrop;
+    return hit;
+}
+
+@end
+
 @interface LCSwitcherOverlayController : UIViewController
 
 @property (nonatomic, strong) LCSwitcherBeadView *beadView;
 @property (nonatomic, strong) LCSwitcherDrawerView *drawerView;
+@property (nonatomic, strong) LCTaskSwitcherView *taskSwitcherView;
+@property (nonatomic, assign) BOOL isTaskSwitcherOpen;
+@property (nonatomic, strong, nullable) id sessionsObserver;
 @property (nonatomic, strong) UIView *dimmingMaskView;
 @property (nonatomic, strong) LCSwitcherHandoffView *transitionOverlayView;
 
@@ -2974,6 +3375,10 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     }
 
     CGPoint viewPoint = [self.view convertPoint:point fromView:window];
+    if (self.isTaskSwitcherOpen) {
+        CGPoint p = [self.taskSwitcherView convertPoint:point fromView:window];
+        return [self.taskSwitcherView hitTest:p withEvent:event];
+    }
     if (self.isDrawerOpen) {
         if (CGRectContainsPoint(self.drawerView.frame, viewPoint)) {
             CGPoint p = [self.drawerView convertPoint:point fromView:window];
@@ -3094,17 +3499,53 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     };
     [self.view addSubview:self.drawerView];
 
+    // 2.5 多任务卡片切换器（仅宿主多任务模式使用）
+    self.taskSwitcherView = [[LCTaskSwitcherView alloc] initWithFrame:self.view.bounds];
+    self.taskSwitcherView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    __weak typeof(self) weakSwitcherSelf = self;
+    self.taskSwitcherView.onDismiss = ^{
+        [weakSwitcherSelf setTaskSwitcherOpen:NO animated:YES];
+    };
+    self.taskSwitcherView.onSelectApp = ^(LCSwitcherAppInfo *app) {
+        [weakSwitcherSelf handleTaskSwitcherSelection:app];
+    };
+    self.taskSwitcherView.onCloseApp = ^(LCSwitcherAppInfo *app) {
+        [weakSwitcherSelf closeTaskSwitcherApp:app];
+    };
+    self.taskSwitcherView.onUserInteraction = ^{
+        [weakSwitcherSelf resetInactivityTimer];
+    };
+    [self.view addSubview:self.taskSwitcherView];
+
+    __weak typeof(self) weakSessionsSelf = self;
+    self.sessionsObserver = [[NSNotificationCenter defaultCenter] addObserverForName:@"GnoixMultitaskSessionsDidChange"
+                                                                             object:nil
+                                                                              queue:[NSOperationQueue mainQueue]
+                                                                          usingBlock:^(__unused NSNotification *note) {
+        if (weakSessionsSelf.isTaskSwitcherOpen) {
+            [weakSessionsSelf refreshTaskSwitcher];
+        }
+    }];
+
     // 3. 贴边悬浮微珠（胶囊微珠形状，支持点击与向内侧滑呼出抽屉）
     self.beadView = [[LCSwitcherBeadView alloc] initWithFrame:CGRectMake(0, 0, 10.0, 60.0)];
     self.beadView.onTap = ^{
         UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         [feedback impactOccurred];
-        [weakSelf setDrawerOpen:!weakSelf.isDrawerOpen animated:YES];
+        if (gIsMultitaskHostMode) {
+            [weakSelf setTaskSwitcherOpen:!weakSelf.isTaskSwitcherOpen animated:YES];
+        } else {
+            [weakSelf setDrawerOpen:!weakSelf.isDrawerOpen animated:YES];
+        }
     };
     self.beadView.onSwipeToOpen = ^{
         UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [feedback impactOccurred];
-        [weakSelf setDrawerOpen:YES animated:YES];
+        if (gIsMultitaskHostMode) {
+            [weakSelf setTaskSwitcherOpen:YES animated:YES];
+        } else {
+            [weakSelf setDrawerOpen:YES animated:YES];
+        }
     };
     self.beadView.onPanMoved = ^(CGPoint center) {
         [weakSelf resetInactivityTimer];
@@ -3167,7 +3608,11 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         if (swipedInward) {
             gesture.state = UIGestureRecognizerStateCancelled;
             [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-            [self setDrawerOpen:YES animated:YES];
+            if (gIsMultitaskHostMode) {
+                [self setTaskSwitcherOpen:YES animated:YES];
+            } else {
+                [self setDrawerOpen:YES animated:YES];
+            }
         }
     }
 }
@@ -3287,6 +3732,9 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 }
 
 - (void)setDrawerOpen:(BOOL)open animated:(BOOL)animated {
+    if (open && self.isTaskSwitcherOpen) {
+        [self setTaskSwitcherOpen:NO animated:NO];
+    }
     if (_isDrawerOpen == open) return;
     _isDrawerOpen = open;
     [self resetInactivityTimer];
@@ -3610,6 +4058,75 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         });
     }
     return targetCollapsed;
+}
+
+// MARK: - 多任务卡片切换器（运行中卡片 + 全部应用 Dock）
+
+- (void)setTaskSwitcherOpen:(BOOL)open animated:(BOOL)animated {
+    if (open) {
+        [self refreshTaskSwitcher];
+    }
+    self.isTaskSwitcherOpen = open;
+    [self.taskSwitcherView setOpen:open animated:animated];
+    if (open) {
+        [self resetInactivityTimer];
+        [UIView animateWithDuration:0.2 animations:^{
+            self.beadView.alpha = 1.0;
+        }];
+    }
+}
+
+- (void)refreshTaskSwitcher {
+    NSArray<LCSwitcherAppInfo *> *apps = [LCSwitcher scanInstalledApps];
+    NSMutableSet<NSString *> *runningUUIDs = [NSMutableSet set];
+    NSString *focusedUUID = nil;
+    id gnoix = LCGnoixBridge();
+    if (gnoix) {
+        @try {
+            id focused = [gnoix valueForKey:@"focusedSessionUUID"];
+            if ([focused isKindOfClass:[NSString class]]) focusedUUID = focused;
+            id uuids = [gnoix valueForKey:@"runningSessionUUIDs"];
+            if ([uuids isKindOfClass:[NSArray class]]) {
+                [runningUUIDs addObjectsFromArray:uuids];
+            }
+        } @catch (__unused NSException *e) {}
+    }
+    [self.taskSwitcherView reloadWithApps:apps runningUUIDs:runningUUIDs focusedUUID:focusedUUID];
+}
+
+- (void)handleTaskSwitcherSelection:(LCSwitcherAppInfo *)app {
+    id gnoix = LCGnoixBridge();
+    NSString *focused = nil;
+    if (gnoix) {
+        @try {
+            id value = [gnoix valueForKey:@"focusedSessionUUID"];
+            if ([value isKindOfClass:[NSString class]]) focused = value;
+        } @catch (__unused NSException *e) {}
+    }
+    if (focused.length && [app.dataUUID isEqualToString:focused]) {
+        [self setTaskSwitcherOpen:NO animated:YES];
+        return;
+    }
+    SEL toggleSel = NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
+    if (gIsMultitaskHostMode && gnoix && [gnoix respondsToSelector:toggleSel]) {
+        ((void (*)(id, SEL, NSString *, NSString *))objc_msgSend)(gnoix, toggleSel, app.folderName ?: @"", app.dataUUID ?: @"");
+        [self setTaskSwitcherOpen:NO animated:YES];
+        return;
+    }
+    [self setTaskSwitcherOpen:NO animated:YES];
+    [self handleAppSelected:app];
+}
+
+- (void)closeTaskSwitcherApp:(LCSwitcherAppInfo *)app {
+    id gnoix = LCGnoixBridge();
+    SEL terminateSel = NSSelectorFromString(@"terminateSessionWithDataUUID:");
+    if (gnoix && app.dataUUID.length && [gnoix respondsToSelector:terminateSel]) {
+        ((void (*)(id, SEL, NSString *))objc_msgSend)(gnoix, terminateSel, app.dataUUID);
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (weakSelf.isTaskSwitcherOpen) [weakSelf refreshTaskSwitcher];
+        });
+    }
 }
 
 - (void)handleAppSelected:(LCSwitcherAppInfo *)app {
