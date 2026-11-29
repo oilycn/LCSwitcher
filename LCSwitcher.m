@@ -2927,13 +2927,14 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         _cardsScroll.alwaysBounceHorizontal = YES;
         _cardsScroll.decelerationRate = UIScrollViewDecelerationRateFast;
         _cardsScroll.contentInset = UIEdgeInsetsMake(0, 22, 0, 22);
+        _cardsScroll.delaysContentTouches = NO;
         _cardsScroll.delegate = self;
         [self addSubview:_cardsScroll];
 
         _cardsStack = [[UIStackView alloc] initWithFrame:CGRectZero];
         _cardsStack.translatesAutoresizingMaskIntoConstraints = NO;
         _cardsStack.axis = UILayoutConstraintAxisHorizontal;
-        _cardsStack.alignment = UIStackViewAlignmentFill;
+        _cardsStack.alignment = UIStackViewAlignmentCenter;
         _cardsStack.spacing = 16;
         [_cardsScroll addSubview:_cardsStack];
 
@@ -2948,7 +2949,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         _dockContainer = [[UIView alloc] initWithFrame:CGRectZero];
         _dockContainer.translatesAutoresizingMaskIntoConstraints = NO;
         _dockContainer.clipsToBounds = YES;
-        _dockContainer.layer.cornerRadius = 30;
+        _dockContainer.layer.cornerRadius = 24;
         _dockContainer.layer.cornerCurve = kCACornerCurveContinuous;
         _dockContainer.layer.borderWidth = 0.5;
         _dockContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.15].CGColor;
@@ -2962,14 +2963,15 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         _dockScroll.translatesAutoresizingMaskIntoConstraints = NO;
         _dockScroll.showsHorizontalScrollIndicator = NO;
         _dockScroll.alwaysBounceHorizontal = YES;
-        _dockScroll.contentInset = UIEdgeInsetsMake(0, 18, 0, 18);
+        _dockScroll.contentInset = UIEdgeInsetsMake(0, 14, 0, 14);
+        _dockScroll.delaysContentTouches = NO;
         [_dockContainer addSubview:_dockScroll];
 
         _dockStack = [[UIStackView alloc] initWithFrame:CGRectZero];
         _dockStack.translatesAutoresizingMaskIntoConstraints = NO;
         _dockStack.axis = UILayoutConstraintAxisHorizontal;
         _dockStack.alignment = UIStackViewAlignmentCenter;
-        _dockStack.spacing = 22;
+        _dockStack.spacing = 18;
         [_dockScroll addSubview:_dockStack];
 
         [self installConstraints];
@@ -3105,7 +3107,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     }
 
     CGFloat screenWidth = self.bounds.size.width > 0 ? self.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-    _cardWidth = MIN(MAX(screenWidth * 0.76, 250.0), 320.0);
+    _cardWidth = MIN(MAX(screenWidth * 0.64, 218.0), 272.0);
     // 左右留白让第一/最后一张卡片也能居中，贴近 iOS 后台卡片手感
     CGFloat sideInset = MAX(22.0, (screenWidth - _cardWidth) / 2.0);
     _cardsScroll.contentInset = UIEdgeInsetsMake(0, sideInset, 0, sideInset);
@@ -3132,13 +3134,13 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         pan.delegate = self;
         [card addGestureRecognizer:pan];
 
-        UIView *icon = [self makeIconViewForApp:app side:132 radius:30];
+        UIView *icon = [self makeIconViewForApp:app side:96 radius:22];
         [card addSubview:icon];
 
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectZero];
         name.translatesAutoresizingMaskIntoConstraints = NO;
         name.text = app.name.length ? app.name : app.folderName;
-        name.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
         name.textColor = [UIColor colorWithWhite:1.0 alpha:0.95];
         name.textAlignment = NSTextAlignmentCenter;
         name.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -3147,7 +3149,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         UILabel *status = [[UILabel alloc] initWithFrame:CGRectZero];
         status.translatesAutoresizingMaskIntoConstraints = NO;
         status.text = active ? @"正在使用" : @"运行中";
-        status.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        status.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
         status.textColor = active ? [UIColor colorWithRed:0.44 green:0.72 blue:1.0 alpha:1.0]
                                   : [UIColor colorWithWhite:1.0 alpha:0.45];
         status.textAlignment = NSTextAlignmentCenter;
@@ -3155,9 +3157,9 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
         [NSLayoutConstraint activateConstraints:@[
             [icon.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
-            [icon.centerYAnchor constraintEqualToAnchor:card.centerYAnchor constant:-44],
+            [icon.centerYAnchor constraintEqualToAnchor:card.centerYAnchor constant:-34],
 
-            [name.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:22],
+            [name.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:16],
             [name.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
             [name.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
 
@@ -3167,6 +3169,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         ]];
 
         [_cardsStack addArrangedSubview:card];
+        [card.heightAnchor constraintEqualToAnchor:_cardsStack.heightAnchor multiplier:0.76].active = YES;
     }
 
     _emptyLabel.hidden = anyRunning;
@@ -3177,10 +3180,10 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         item.translatesAutoresizingMaskIntoConstraints = NO;
         objc_setAssociatedObject(item, @selector(handleDockTap:), app, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [item addTarget:self action:@selector(handleDockTap:) forControlEvents:UIControlEventTouchUpInside];
-        [item.widthAnchor constraintEqualToConstant:60].active = YES;
-        [item.heightAnchor constraintEqualToConstant:60].active = YES;
+        [item.widthAnchor constraintEqualToConstant:44].active = YES;
+        [item.heightAnchor constraintEqualToConstant:44].active = YES;
 
-        UIView *icon = [self makeIconViewForApp:app side:56 radius:14];
+        UIView *icon = [self makeIconViewForApp:app side:40 radius:10];
         [item addSubview:icon];
 
         BOOL isRunning = runningUUIDs.count > 0 && [runningUUIDs containsObject:app.dataUUID ?: @""];
@@ -3301,6 +3304,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 - (void)handleDockTap:(UIControl *)sender {
     if (self.onUserInteraction) self.onUserInteraction();
     LCSwitcherAppInfo *app = objc_getAssociatedObject(sender, @selector(handleDockTap:));
+    NSLog(@"[LCSwitcher] Dock 点击: %@ (%@)", app.name, app.dataUUID ?: @"");
     if (app && self.onSelectApp) self.onSelectApp(app);
 }
 
@@ -3543,7 +3547,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
     // 2.5 多任务卡片切换器（仅宿主多任务模式使用）
     self.taskSwitcherView = [[LCTaskSwitcherView alloc] initWithFrame:self.view.bounds];
-    self.taskSwitcherView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.taskSwitcherView.translatesAutoresizingMaskIntoConstraints = NO;
     __weak typeof(self) weakSwitcherSelf = self;
     self.taskSwitcherView.onDismiss = ^{
         [weakSwitcherSelf setTaskSwitcherOpen:NO animated:YES];
@@ -3558,6 +3562,12 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         [weakSwitcherSelf resetInactivityTimer];
     };
     [self.view addSubview:self.taskSwitcherView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.taskSwitcherView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.taskSwitcherView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.taskSwitcherView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.taskSwitcherView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
 
     __weak typeof(self) weakSessionsSelf = self;
     self.sessionsObserver = [[NSNotificationCenter defaultCenter] addObserverForName:@"GnoixMultitaskSessionsDidChange"
