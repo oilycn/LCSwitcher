@@ -3567,6 +3567,14 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
 
 // MARK: - 单任务悬浮窗口根控制器实现 (LCSwitcherOverlayController)
 
+// 独立卡片切换器窗口：绝不抢占 keyWindow，避免 LiveContainer 的 launchMultitaskGuestApp:
+// 把 LCTaskSwitcherViewController 误当成宿主 rootVC 触发 UIViewControllerHierarchyInconsistency 闪退。
+@interface LCTaskSwitcherHostWindow : UIWindow
+@end
+@implementation LCTaskSwitcherHostWindow
+- (BOOL)canBecomeKeyWindow { return NO; }
+@end
+
 @implementation LCSwitcherOverlayController {
     NSTimer *_inactivityTimer;
     CGFloat _beadSize;
@@ -4355,7 +4363,7 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             [weakSelf closeTaskSwitcherApp:app];
         };
 
-        UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+        LCTaskSwitcherHostWindow *window = [[LCTaskSwitcherHostWindow alloc] initWithWindowScene:scene];
         window.windowLevel = UIWindowLevelNormal + 80.0;
         window.backgroundColor = [UIColor clearColor];
         window.opaque = NO;
@@ -4504,12 +4512,13 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             } @catch (__unused NSException *e) {}
         }
     }
-    [self dismissTaskSwitcherAnimated:YES];
     if (focused.length && [app.dataUUID isEqualToString:focused]) {
+        [self dismissTaskSwitcherAnimated:YES];
         return;
     }
     SEL toggleSel = NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
     if (gIsMultitaskHostMode && gnoix && [gnoix respondsToSelector:toggleSel]) {
+        [self dismissTaskSwitcherAnimated:YES];
         NSLog(@"[LCSwitcher] Dock 点击：%@ (%@)", app.name, app.dataUUID ?: @"");
         ((void (*)(id, SEL, NSString *, NSString *))objc_msgSend)(gnoix, toggleSel, app.folderName ?: @"", app.dataUUID ?: @"");
         return;
@@ -4520,6 +4529,7 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             @try {
                 NSString *uuid = [vc valueForKey:@"dataUUID"];
                 if ([uuid isEqualToString:app.dataUUID]) {
+                    [self dismissTaskSwitcherAnimated:YES];
                     vc.view.hidden = NO;
                     vc.view.alpha = 1.0;
                     if (vc.view.superview) {
@@ -4534,6 +4544,9 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             } @catch (__unused NSException *e) {}
         }
     }
+    // 原版 LiveContainer 启动新多任务应用前必须立即同步隐藏 taskSwitcherWindow，
+    // 防止 LC 查找最顶层可见窗口时把 LCTaskSwitcherViewController 误当成 rootVC 导致 addChildViewController 崩溃
+    [self dismissTaskSwitcherAnimated:NO];
     [self handleAppSelected:app];
 }
 
