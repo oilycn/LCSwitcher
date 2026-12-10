@@ -233,6 +233,14 @@ static void LCSaveSharedConfigDict(NSDictionary *updates) {
     [[NSNotificationCenter defaultCenter] postNotificationName:LCSwitcherConfigDidChangeNotification object:nil];
 }
 
+static BOOL LCSharedPreferMultitaskFullscreen(void) {
+    NSNumber *n = LCLoadSharedConfig()[@"preferMultitaskFullscreen"];
+    if ([n isKindOfClass:[NSNumber class]]) {
+        return n.boolValue;
+    }
+    return NO;
+}
+
 static NSString *LCSharedSwitcherForm(void) {
     NSString *s = LCLoadSharedConfig()[@"switcherForm"];
     if ([s isKindOfClass:[NSString class]] && ([s isEqualToString:@"cards"] || [s isEqualToString:@"sidebar"])) {
@@ -4260,6 +4268,8 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
     } @catch (__unused NSException *e) {}
 
     BOOL targetCollapsed = !wasCollapsed;
+    // 持久化用户的全屏偏好，避免关闭 LiveContainer 重开后丢失全屏状态
+    LCSaveSharedConfigDict(@{@"preferMultitaskFullscreen": @(targetCollapsed)});
     NSArray<UIViewController *> *allDVCs = [self allActiveDecoratedSceneVCs];
     if (targetCollapsed) {
         // 对所有已启动子进程统一最大化，确保 LC 在 isCollapsed && isMaximized 下对全部子进程隐藏顶栏并铺满全屏
@@ -4413,6 +4423,31 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
                 [runningUUIDs addObjectsFromArray:uuids];
             }
         } @catch (__unused NSException *e) {}
+    } else {
+        // 原版 LiveContainer 多任务：从 DecoratedAppSceneViewController 收集所有运行中应用及其前台焦点
+        UIViewController *topDVC = [self topmostVisibleDecoratedSceneVC];
+        if (topDVC) {
+            @try {
+                id uuid = [topDVC valueForKey:@"dataUUID"];
+                if ([uuid isKindOfClass:[NSString class]]) focusedUUID = uuid;
+            } @catch (__unused NSException *e) {}
+        }
+        Class mmCls = LCFindHostClass(@"MultitaskManager");
+        SEL isUsingSel = NSSelectorFromString(@"isUsingWithContainer:");
+        for (UIViewController *vc in [self allActiveDecoratedSceneVCs]) {
+            @try {
+                NSString *uuid = [vc valueForKey:@"dataUUID"];
+                if (!uuid.length) continue;
+                BOOL usingNow = YES;
+                if (mmCls && [mmCls respondsToSelector:isUsingSel]) {
+                    BOOL (*fn)(id, SEL, NSString *) = (BOOL (*)(id, SEL, NSString *))objc_msgSend;
+                    usingNow = fn(mmCls, isUsingSel, uuid);
+                }
+                if (usingNow) {
+                    [runningUUIDs addObject:uuid];
+                }
+            } @catch (__unused NSException *e) {}
+        }
     }
     NSMutableDictionary<NSString *, UIImage *> *previews = [NSMutableDictionary dictionary];
     SEL snapshotSel = NSSelectorFromString(@"snapshotSessionWithDataUUID:");
@@ -4423,6 +4458,26 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
                 if ([image isKindOfClass:[UIImage class]]) {
                     previews[uuid] = (UIImage *)image;
                 }
+            } @catch (__unused NSException *e) {}
+        }
+    } else if (!gnoix && runningUUIDs.count > 0) {
+        // 原版 LiveContainer：直接截取对应 DecoratedAppSceneViewController 的画面作为卡片预览
+        for (UIViewController *vc in [self allActiveDecoratedSceneVCs]) {
+            @try {
+                NSString *uuid = [vc valueForKey:@"dataUUID"];
+                if (!uuid.length || ![runningUUIDs containsObject:uuid]) continue;
+                UIView *v = vc.isViewLoaded ? vc.view : nil;
+                if (!v || v.bounds.size.width < 16 || v.bounds.size.height < 16) continue;
+                UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+                fmt.scale = 1.0;
+                fmt.opaque = NO;
+                UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:v.bounds.size format:fmt];
+                UIImage *snap = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+                    if (![v drawViewHierarchyInRect:v.bounds afterScreenUpdates:NO]) {
+                        [v.layer renderInContext:ctx.CGContext];
+                    }
+                }];
+                if (snap) previews[uuid] = snap;
             } @catch (__unused NSException *e) {}
         }
     }
@@ -4440,6 +4495,14 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             id value = [gnoix valueForKey:@"focusedSessionUUID"];
             if ([value isKindOfClass:[NSString class]]) focused = value;
         } @catch (__unused NSException *e) {}
+    } else {
+        UIViewController *topDVC = [self topmostVisibleDecoratedSceneVC];
+        if (topDVC) {
+            @try {
+                id value = [topDVC valueForKey:@"dataUUID"];
+                if ([value isKindOfClass:[NSString class]]) focused = value;
+            } @catch (__unused NSException *e) {}
+        }
     }
     [self dismissTaskSwitcherAnimated:YES];
     if (focused.length && [app.dataUUID isEqualToString:focused]) {
@@ -4451,6 +4514,26 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
         ((void (*)(id, SEL, NSString *, NSString *))objc_msgSend)(gnoix, toggleSel, app.folderName ?: @"", app.dataUUID ?: @"");
         return;
     }
+    // 原版 LiveContainer 多任务：若目标应用已在运行，直接把对应窗口置顶显示
+    if (gIsMultitaskHostMode && !gnoix && app.dataUUID.length) {
+        for (UIViewController *vc in [self allActiveDecoratedSceneVCs]) {
+            @try {
+                NSString *uuid = [vc valueForKey:@"dataUUID"];
+                if ([uuid isEqualToString:app.dataUUID]) {
+                    vc.view.hidden = NO;
+                    vc.view.alpha = 1.0;
+                    if (vc.view.superview) {
+                        [vc.view.superview bringSubviewToFront:vc.view];
+                    }
+                    SEL restoreSel = NSSelectorFromString(@"restoreWindow");
+                    if ([vc respondsToSelector:restoreSel]) {
+                        [vc performSelector:restoreSel];
+                    }
+                    return;
+                }
+            } @catch (__unused NSException *e) {}
+        }
+    }
     [self handleAppSelected:app];
 }
 
@@ -4459,11 +4542,13 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
     SEL terminateSel = NSSelectorFromString(@"terminateSessionWithDataUUID:");
     if (gnoix && app.dataUUID.length && [gnoix respondsToSelector:terminateSel]) {
         ((void (*)(id, SEL, NSString *))objc_msgSend)(gnoix, terminateSel, app.dataUUID);
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (weakSelf.isTaskSwitcherOpen) [weakSelf refreshTaskSwitcher];
-        });
+    } else {
+        [self closeMultitaskProcessForApp:app];
     }
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (weakSelf.isTaskSwitcherOpen) [weakSelf refreshTaskSwitcher];
+    });
 }
 
 - (void)handleAppSelected:(LCSwitcherAppInfo *)app {
@@ -6065,10 +6150,21 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
                     LCHideLCMultitaskDockWindow(dockMgr);
                 }
                 LCActivateMultitaskHostSwitcherIfNeeded(YES);
-                // 若当前处于全局完全全屏（isCollapsed），新拉起的子进程也自动进入最大化完全全屏
+                // 若用户持久化开启了全局完全全屏（preferMultitaskFullscreen），重启 LC 后自动恢复全屏状态
                 BOOL collapsed = NO;
                 @try { collapsed = [[dockMgr valueForKey:@"isCollapsed"] boolValue]; } @catch (__unused NSException *e) {}
-                if (collapsed && deepSync) {
+                BOOL preferFullscreen = LCSharedPreferMultitaskFullscreen();
+                if (dockMgr && preferFullscreen && !collapsed) {
+                    SEL toggleSel = NSSelectorFromString(@"toggleDockCollapse");
+                    if ([dockMgr respondsToSelector:toggleSel]) {
+                        [dockMgr performSelector:toggleSel];
+                        collapsed = YES;
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                            LCHideLCMultitaskDockWindow(dockMgr);
+                        });
+                    }
+                }
+                if ((collapsed || preferFullscreen) && deepSync) {
                     LCSwitcher *mgr = [LCSwitcher sharedManager];
                     for (UIViewController *dvc in [mgr.overlayController allActiveDecoratedSceneVCs]) {
                         @try {
