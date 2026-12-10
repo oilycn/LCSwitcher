@@ -2298,7 +2298,8 @@ static void LCApplyScreenScaleNow(void) {
             pulseScale.toValue = @1.32;
             pulseScale.duration = 1.15;
             pulseScale.autoreverses = YES;
-            pulseScale.repeatCount = HUGE_VALF;
+            // 只呼吸 2 轮后保持静态光点：无限循环会让 GPU 在侧边栏打开期间持续渲染，明显增加发热
+            pulseScale.repeatCount = 2;
             pulseScale.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
             [dot.layer addAnimation:pulseScale forKey:@"lcBreathScale"];
 
@@ -2307,7 +2308,7 @@ static void LCApplyScreenScaleNow(void) {
             pulseOpacity.toValue = @0.55;
             pulseOpacity.duration = 1.15;
             pulseOpacity.autoreverses = YES;
-            pulseOpacity.repeatCount = HUGE_VALF;
+            pulseOpacity.repeatCount = 2;
             [dot.layer addAnimation:pulseOpacity forKey:@"lcBreathOpacity"];
         }
         [card addSubview:dot];
@@ -5899,9 +5900,11 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(__unused NSNotification *note) {
         if (LCIsMultitaskExtensionProcess() || [LCSwitcher isContainerGuestRunning]) return;
-        BOOL hasMultitask = LCIsHostCurrentlyMultitasking(NULL);
+        id dockMgr = nil;
+        BOOL hasMultitask = LCIsHostCurrentlyMultitasking(&dockMgr);
         LCActivateMultitaskHostSwitcherIfNeeded(hasMultitask);
         if (hasMultitask) {
+            LCHideLCMultitaskDockWindow(dockMgr);
             LCSwitcher *mgr = [LCSwitcher sharedManager];
             if (mgr.hostOverlayView && mgr.hostOverlayView.superview) {
                 [mgr.hostOverlayView.superview bringSubviewToFront:mgr.hostOverlayView];
@@ -5910,11 +5913,13 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
         }
     }];
 
-    // 延时 0.8 秒待宿主就绪后启动 0.15s 轻量级多任务状态同步
+    // 延时 0.8 秒待宿主就绪后启动 0.5s 轻量级多任务状态同步。
+    // 原 0.15s 会在主线程持续遍历所有 Scene / Window / ViewController，长时间使用明显发热。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         static NSTimer *sHostMultitaskSyncTimer = nil;
+        static NSUInteger sHostSyncTick = 0;
         if (sHostMultitaskSyncTimer) return;
-        sHostMultitaskSyncTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        sHostMultitaskSyncTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer * _Nonnull timer) {
             if (LCIsMultitaskExtensionProcess() || [LCSwitcher isContainerGuestRunning]) {
                 [timer invalidate];
                 sHostMultitaskSyncTimer = nil;
@@ -5923,16 +5928,22 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
             if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) {
                 return;
             }
-            LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded();
+            // 每 2 秒做一次重活（导航栏按钮扫描 / Dock 隐藏 / 自动最大化），其余 tick 只做轻量状态检查
+            BOOL deepSync = ((sHostSyncTick++ % 4) == 0);
+            if (deepSync) {
+                LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded();
+            }
             id dockMgr = nil;
             BOOL hasMultitask = LCIsHostCurrentlyMultitasking(&dockMgr);
             if (hasMultitask) {
-                LCHideLCMultitaskDockWindow(dockMgr);
+                if (deepSync) {
+                    LCHideLCMultitaskDockWindow(dockMgr);
+                }
                 LCActivateMultitaskHostSwitcherIfNeeded(YES);
                 // 若当前处于全局完全全屏（isCollapsed），新拉起的子进程也自动进入最大化完全全屏
                 BOOL collapsed = NO;
                 @try { collapsed = [[dockMgr valueForKey:@"isCollapsed"] boolValue]; } @catch (__unused NSException *e) {}
-                if (collapsed) {
+                if (collapsed && deepSync) {
                     LCSwitcher *mgr = [LCSwitcher sharedManager];
                     for (UIViewController *dvc in [mgr.overlayController allActiveDecoratedSceneVCs]) {
                         @try {
