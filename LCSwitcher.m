@@ -40,14 +40,12 @@ static BOOL gIsApplyingWindowScale = NO;
 static BOOL gIsMultitaskHostMode = NO;
 static BOOL gMultitaskHooksInstalled = NO;
 
-// 多任务界面形态：宿主设置 GnoixMultitask_SwitcherForm = "cards" 时用卡片切换器；
-// 缺省为 "sidebar"，保留原有侧边栏抽屉行为。
+// 多任务界面形态：优先读取共享配置 switcherForm（可在插件设置面板内随时切换），
+// 未配置时回退宿主 GnoixMultitask_SwitcherForm；缺省为 "sidebar"。
+static NSString *LCSharedSwitcherForm(void);
+
 static BOOL LCUsesTaskCardsSwitcherForm(void) {
-    id value = [[NSUserDefaults standardUserDefaults] objectForKey:@"GnoixMultitask_SwitcherForm"];
-    if ([value isKindOfClass:[NSString class]]) {
-        return [value isEqualToString:@"cards"];
-    }
-    return NO;
+    return [LCSharedSwitcherForm() isEqualToString:@"cards"];
 }
 static void LCHideLCMultitaskDockWindow(id dockMgr);
 
@@ -125,33 +123,129 @@ static NSString *LCForceAutoRotateKeyForFolder(NSString *folderName) {
 }
 
 static NSString *const LCSwitcherConfigDidChangeNotification = @"LCSwitcherConfigDidChangeNotification";
+static NSString *const LCSwitcherSharedConfigUDKey = @"LCSwitcher_SharedConfigDict_v1";
+
+static NSArray<NSUserDefaults *> *LCPersistentDefaultsStores(void) {
+    NSMutableArray<NSUserDefaults *> *stores = [NSMutableArray array];
+    if ([NSUserDefaults respondsToSelector:NSSelectorFromString(@"lcSharedDefaults")]) {
+        id d = ((id (*)(id, SEL))objc_msgSend)([NSUserDefaults class], NSSelectorFromString(@"lcSharedDefaults"));
+        if ([d isKindOfClass:[NSUserDefaults class]] && ![stores containsObject:d]) {
+            [stores addObject:d];
+        }
+    }
+    if ([NSUserDefaults respondsToSelector:NSSelectorFromString(@"lcUserDefaults")]) {
+        id d = ((id (*)(id, SEL))objc_msgSend)([NSUserDefaults class], NSSelectorFromString(@"lcUserDefaults"));
+        if ([d isKindOfClass:[NSUserDefaults class]] && ![stores containsObject:d]) {
+            [stores addObject:d];
+        }
+    }
+    Class sharedUtils = NSClassFromString(@"LCSharedUtils");
+    if (sharedUtils && [sharedUtils respondsToSelector:NSSelectorFromString(@"appGroupID")]) {
+        id gid = ((id (*)(id, SEL))objc_msgSend)(sharedUtils, NSSelectorFromString(@"appGroupID"));
+        if ([gid isKindOfClass:[NSString class]] && ((NSString *)gid).length > 0) {
+            NSUserDefaults *grpUD = [[NSUserDefaults alloc] initWithSuiteName:(NSString *)gid];
+            if (grpUD && ![stores containsObject:grpUD]) {
+                [stores addObject:grpUD];
+            }
+        }
+    }
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    if (std && ![stores containsObject:std]) {
+        [stores addObject:std];
+    }
+    return stores;
+}
 
 static NSString *LCSharedConfigPath(void) {
     NSString *docs = [LCSwitcher realHostDocumentsDirectory];
     if (!docs.length) return nil;
     NSString *dir = [docs stringByAppendingPathComponent:@"MultitaskControl"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    // 使用 POSIX mkdir 避免被客态 NSFileManager 沙盒路径 Hook 重定向到临时目录
+    mkdir(dir.fileSystemRepresentation, 0755);
     return [dir stringByAppendingPathComponent:@"lcswitcher_config.plist"];
 }
 
 static NSDictionary *LCLoadSharedConfig(void) {
     NSString *path = LCSharedConfigPath();
     if (path.length) {
-        NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:path];
-        if ([dict isKindOfClass:[NSDictionary class]]) {
-            return dict;
+        NSData *raw = [NSData dataWithContentsOfFile:path];
+        if (raw.length > 0) {
+            id plist = [NSPropertyListSerialization propertyListWithData:raw options:NSPropertyListImmutable format:NULL error:nil];
+            if ([plist isKindOfClass:[NSDictionary class]] && ((NSDictionary *)plist).count > 0) {
+                return (NSDictionary *)plist;
+            }
+        }
+    }
+    // 兜底：从 LiveContainer 共享 UserDefaults 读取，防止客态沙盒路径差异导致重启重置
+    for (NSUserDefaults *ud in LCPersistentDefaultsStores()) {
+        id stored = [ud objectForKey:LCSwitcherSharedConfigUDKey];
+        if ([stored isKindOfClass:[NSDictionary class]] && ((NSDictionary *)stored).count > 0) {
+            return (NSDictionary *)stored;
         }
     }
     return @{};
 }
 
 static void LCSaveSharedConfigDict(NSDictionary *updates) {
-    NSString *path = LCSharedConfigPath();
-    if (!path.length) return;
     NSMutableDictionary *merged = [LCLoadSharedConfig() mutableCopy] ?: [NSMutableDictionary dictionary];
     [merged addEntriesFromDictionary:updates];
-    [merged writeToFile:path atomically:YES];
+
+    // 1. 物理文件写入（POSIX 原子写，绕过客态 NSFileManager 路径重定向）
+    NSString *path = LCSharedConfigPath();
+    if (path.length) {
+        NSData *plistData = [NSPropertyListSerialization dataWithPropertyList:merged format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+        if (plistData.length > 0) {
+            NSString *tmpPath = [path stringByAppendingString:@".tmp"];
+            int fd = open(tmpPath.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) {
+                const uint8_t *bytes = (const uint8_t *)plistData.bytes;
+                size_t remaining = plistData.length;
+                BOOL writeOK = YES;
+                while (remaining > 0) {
+                    ssize_t written = write(fd, bytes, remaining);
+                    if (written <= 0) {
+                        writeOK = NO;
+                        break;
+                    }
+                    bytes += written;
+                    remaining -= (size_t)written;
+                }
+                close(fd);
+                if (writeOK) {
+                    rename(tmpPath.fileSystemRepresentation, path.fileSystemRepresentation);
+                } else {
+                    unlink(tmpPath.fileSystemRepresentation);
+                }
+            }
+        }
+    }
+
+    // 2. 双写至 LiveContainer 共享 UserDefaults（跨宿主/客态/重启永久保留）
+    NSString *switcherForm = [updates[@"switcherForm"] isKindOfClass:[NSString class]] ? updates[@"switcherForm"] : nil;
+    for (NSUserDefaults *ud in LCPersistentDefaultsStores()) {
+        [ud setObject:merged forKey:LCSwitcherSharedConfigUDKey];
+        if (switcherForm.length > 0) {
+            [ud setObject:switcherForm forKey:@"GnoixMultitask_SwitcherForm"];
+        }
+        [ud synchronize];
+    }
+
     [[NSNotificationCenter defaultCenter] postNotificationName:LCSwitcherConfigDidChangeNotification object:nil];
+}
+
+static NSString *LCSharedSwitcherForm(void) {
+    NSString *s = LCLoadSharedConfig()[@"switcherForm"];
+    if ([s isKindOfClass:[NSString class]] && ([s isEqualToString:@"cards"] || [s isEqualToString:@"sidebar"])) {
+        return s;
+    }
+    for (NSUserDefaults *ud in LCPersistentDefaultsStores()) {
+        id value = [ud objectForKey:@"GnoixMultitask_SwitcherForm"];
+        if ([value isKindOfClass:[NSString class]] &&
+            ([(NSString *)value isEqualToString:@"cards"] || [(NSString *)value isEqualToString:@"sidebar"])) {
+            return (NSString *)value;
+        }
+    }
+    return @"sidebar";
 }
 
 static NSUInteger LCSharedGridColumns(void) {
@@ -2498,6 +2592,7 @@ static void LCApplyScreenScaleNow(void) {
 static void LCReleaseModalHostWindowIfUnused(void);
 
 @implementation LCSwitcherSettingsViewController {
+    NSString *_switcherForm;
     NSString *_sidebarStyle;
     NSString *_beadStyle;
     CGFloat _collapsedOpacity;
@@ -2518,6 +2613,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(handleDone)];
+    _switcherForm = LCSharedSwitcherForm();
     _sidebarStyle = LCSharedSidebarStyle();
     _beadStyle = LCSharedBeadStyle();
     _collapsedOpacity = LCSharedCollapsedOpacity();
@@ -2545,6 +2641,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 - (void)persistConfig {
     NSUInteger validCols = (_gridColumns == 1 || _gridColumns == 3 || _gridColumns == 4 || _gridColumns == 5) ? _gridColumns : 1;
     LCSaveSharedConfigDict(@{
+        @"switcherForm": _switcherForm ?: @"sidebar",
         @"sidebarStyle": _sidebarStyle ?: @"floatingBead",
         @"beadStyle": _beadStyle ?: @"minimalLine",
         @"collapsedOpacity": @(fmin(fmax((double)_collapsedOpacity, 0.4), 1.0)),
@@ -2577,7 +2674,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 3 : 1;
+        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 4 : 2;
     }
     if (section == 1) {
         return 2;
@@ -2607,12 +2704,18 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
     if (indexPath.section == 0) {
         if (indexPath.row == 0) {
+            cell.textLabel.text = @"多任务形态";
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"侧边栏", @"卡片"]];
+            seg.selectedSegmentIndex = [_switcherForm isEqualToString:@"cards"] ? 1 : 0;
+            [seg addTarget:self action:@selector(handleSwitcherFormChanged:) forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = seg;
+        } else if (indexPath.row == 1) {
             cell.textLabel.text = @"唤出方式";
             UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"液态边框", @"边缘手势"]];
             seg.selectedSegmentIndex = [_sidebarStyle isEqualToString:@"edgeSwipe"] ? 1 : 0;
             [seg addTarget:self action:@selector(handleSidebarStyleChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = seg;
-        } else if (indexPath.row == 1) {
+        } else if (indexPath.row == 2) {
             cell.textLabel.text = @"液态边框质感";
             UIButton *menuBtn = [UIButton buttonWithType:UIButtonTypeSystem];
             UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
@@ -2715,6 +2818,11 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (void)handleShowNamesChanged:(UISwitch *)sw {
     _showAppNames = sw.isOn;
+    [self persistConfig];
+}
+
+- (void)handleSwitcherFormChanged:(UISegmentedControl *)seg {
+    _switcherForm = (seg.selectedSegmentIndex == 1) ? @"cards" : @"sidebar";
     [self persistConfig];
 }
 
@@ -5465,6 +5573,23 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
             struct stat st;
             if (stat(docs.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode)) {
                 return docs;
+            }
+            // 原版 LiveContainer App Group 容器（.../LiveContainer/Data/Application/<UUID>）下直接是 Applications/，无 Documents/ 子目录
+            NSString *apps = [hostHome stringByAppendingPathComponent:@"Applications"];
+            if (stat(apps.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode)) {
+                return hostHome;
+            }
+        }
+        // 尝试从 LCSharedUtils.appGroupPath 定位原版 LiveContainer 共享根目录
+        Class sharedUtils = NSClassFromString(@"LCSharedUtils");
+        if (sharedUtils && [sharedUtils respondsToSelector:NSSelectorFromString(@"appGroupPath")]) {
+            id grpPath = ((id (*)(id, SEL))objc_msgSend)(sharedUtils, NSSelectorFromString(@"appGroupPath"));
+            if ([grpPath isKindOfClass:[NSString class]] && ((NSString *)grpPath).length > 0) {
+                NSString *lcRoot = [(NSString *)grpPath stringByAppendingPathComponent:@"LiveContainer"];
+                struct stat st;
+                if (stat(lcRoot.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode)) {
+                    return lcRoot;
+                }
             }
         }
         NSString *docs = [homeStr stringByAppendingPathComponent:@"Documents"];
