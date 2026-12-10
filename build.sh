@@ -47,6 +47,7 @@ xcrun --sdk iphoneos clang \
     -Wl,-dead_strip \
     -Wl,-S \
     -Wl,-x \
+    -Wl,-no_adhoc_codesign \
     -o "${DYLIB_OUT}" \
     "${SCRIPT_DIR}/${OUTPUT_NAME}.m"
 
@@ -54,7 +55,9 @@ xcrun --sdk iphoneos clang \
 echo "✂️ 正在精简符号表..."
 strip -x "${DYLIB_OUT}"
 
-# 4. 代码签名
+# 4. 代码签名（先移除任何 linker-signed 残留，避免 macOS 15+ Xcode 生成 20KB 膨胀 LC_CODE_SIGNATURE 槽位，
+# 导致 LiveContainer 内置 ZSign 重签截断文件后出现 __LINKEDIT extends beyond end of file 报错）
+codesign --remove-signature "${DYLIB_OUT}" 2>/dev/null || true
 SIGN_ID="${SIGN_IDENTITY:-${CERT_NAME:-"-"}}"
 if [[ "$SIGN_ID" != "-" ]]; then
     echo "🔏 使用指定的开发者证书执行签名 (${SIGN_ID})..."
