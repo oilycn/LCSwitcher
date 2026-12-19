@@ -4,6 +4,7 @@
 //
 
 #import "LCSwitcher.h"
+#import "LCSwitcherLocalization.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
@@ -1521,7 +1522,7 @@ static void LCApplyScreenScaleNow(void) {
             }
         }
         // 多任务宿主模式下绝不回退截取宿主 LC 的 UIWindow！
-        if (completion) completion(NO, @"未找到活跃的多任务子进程窗口");
+        if (completion) completion(NO, LCS(PiPNoActiveMultitaskWindow));
         return;
     }
 
@@ -1532,13 +1533,13 @@ static void LCApplyScreenScaleNow(void) {
     }
 
     if (![AVPictureInPictureController isPictureInPictureSupported]) {
-        if (completion) completion(NO, @"当前设备或容器不支持画中画");
+        if (completion) completion(NO, LCS(PiPUnsupported));
         return;
     }
 
     UIWindow *targetWin = [self findPrimaryTargetWindow];
     if (!targetWin || !targetWin.rootViewController.view) {
-        if (completion) completion(NO, @"未找到可投屏的应用窗口");
+        if (completion) completion(NO, LCS(PiPNoWindow));
         return;
     }
 
@@ -2025,7 +2026,7 @@ static void LCApplyScreenScaleNow(void) {
     ]];
 
     _homeActionButton = [self createBottomActionButtonWithSymbol:@"house.fill"
-                                                           title:@"主页"
+                                                           title:LCS(Home)
                                                            tint:[UIColor colorWithRed:0.45 green:0.78 blue:1.0 alpha:1.0]
                                                       titleLabel:nil
                                                           action:@selector(handleReturnHome)];
@@ -2035,35 +2036,35 @@ static void LCApplyScreenScaleNow(void) {
     [_bottomButtonsStack addArrangedSubview:_homeActionButton];
 
     _scaleActionButton = [self createBottomActionButtonWithSymbol:@"arrow.up.left.and.arrow.down.right"
-                                                            title:@"缩放"
+                                                            title:LCS(Scale)
                                                             tint:[UIColor colorWithRed:0.68 green:0.65 blue:1.0 alpha:1.0]
                                                        titleLabel:&_scaleActionTitleLabel
                                                            action:@selector(handleToggleScalePopover)];
     [_bottomButtonsStack addArrangedSubview:_scaleActionButton];
 
     _pipActionButton = [self createBottomActionButtonWithSymbol:@"pip.enter"
-                                                          title:@"画中画"
+                                                          title:LCS(PiP)
                                                           tint:[UIColor colorWithRed:0.42 green:0.90 blue:0.92 alpha:1.0]
                                                      titleLabel:&_pipActionTitleLabel
                                                          action:@selector(handlePiPRowTapped)];
     [_bottomButtonsStack addArrangedSubview:_pipActionButton];
 
     _fullscreenActionButton = [self createBottomActionButtonWithSymbol:@"viewfinder"
-                                                                 title:@"全屏"
+                                                                 title:LCS(FullScreen)
                                                                  tint:[UIColor colorWithRed:1.0 green:0.76 blue:0.35 alpha:1.0]
                                                             titleLabel:&_fullscreenActionTitleLabel
                                                                 action:@selector(handleTrueFullscreenTapped)];
     [_bottomButtonsStack addArrangedSubview:_fullscreenActionButton];
 
     _rotateActionButton = [self createBottomActionButtonWithSymbol:@"rotate.right.fill"
-                                                             title:@"旋转"
+                                                             title:LCS(Rotate)
                                                              tint:[UIColor colorWithRed:0.50 green:0.90 blue:0.62 alpha:1.0]
                                                         titleLabel:&_rotateActionTitleLabel
                                                             action:@selector(handleRotateButtonTapped)];
     [_bottomButtonsStack addArrangedSubview:_rotateActionButton];
 
     _settingsActionButton = [self createBottomActionButtonWithSymbol:@"slider.horizontal.3"
-                                                               title:@"微珠"
+                                                               title:LCS(Bead)
                                                                tint:[UIColor colorWithRed:0.78 green:0.84 blue:1.0 alpha:1.0]
                                                           titleLabel:nil
                                                               action:@selector(handleOpenSettingsTapped)];
@@ -2106,7 +2107,7 @@ static void LCApplyScreenScaleNow(void) {
 - (void)setAutoRotateEnabled:(BOOL)enabled {
     _isAutoRotateOn = enabled;
     _rotateActionButton.backgroundColor = enabled ? [[UIColor systemGreenColor] colorWithAlphaComponent:0.30] : [UIColor clearColor];
-    _rotateActionTitleLabel.text = enabled ? @"旋转中" : @"旋转";
+    _rotateActionTitleLabel.text = enabled ? LCS(Rotating) : LCS(Rotate);
 }
 
 - (void)setAutoRotateRowHidden:(BOOL)hidden {
@@ -2128,7 +2129,7 @@ static void LCApplyScreenScaleNow(void) {
 
 - (void)setTrueFullscreenActive:(BOOL)active {
     _fullscreenActionButton.backgroundColor = active ? [[UIColor systemOrangeColor] colorWithAlphaComponent:0.30] : [UIColor clearColor];
-    _fullscreenActionTitleLabel.text = active ? @"退出全屏" : @"全屏";
+    _fullscreenActionTitleLabel.text = active ? LCS(ExitFullScreen) : LCS(FullScreen);
 }
 
 - (void)handleScaleSliderChanged:(UISlider *)sender {
@@ -2182,7 +2183,7 @@ static void LCApplyScreenScaleNow(void) {
     NSString *pctStr = [NSString stringWithFormat:@"%ld%%", (long)pct];
     [_scaleValueBadge setTitle:pctStr forState:UIControlStateNormal];
     BOOL isDefault = (pct == 100);
-    _scaleActionTitleLabel.text = isDefault ? @"缩放" : pctStr;
+    _scaleActionTitleLabel.text = isDefault ? LCS(Scale) : pctStr;
     _scaleValueBadge.backgroundColor = isDefault ? [UIColor colorWithWhite:1.0 alpha:0.15] : [[UIColor systemIndigoColor] colorWithAlphaComponent:0.45];
 }
 
@@ -2193,7 +2194,7 @@ static void LCApplyScreenScaleNow(void) {
 
 - (void)setPiPActive:(BOOL)active {
     _pipActionButton.backgroundColor = active ? [[UIColor systemTealColor] colorWithAlphaComponent:0.32] : [UIColor clearColor];
-    _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
+    _pipActionTitleLabel.text = active ? LCS(ExitPiP) : LCS(PiP);
 }
 
 - (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps runningFolder:(NSString *)runningFolder foregroundUUID:(nullable NSString *)foregroundUUID runningUUIDs:(nullable NSSet<NSString *> *)runningUUIDs {
@@ -2360,16 +2361,16 @@ static void LCApplyScreenScaleNow(void) {
 
     UILabel *subLabel = [[UILabel alloc] init];
     if (isForeground) {
-        subLabel.text = @"前台运行中";
+        subLabel.text = LCS(RunningForeground);
         subLabel.textColor = [UIColor colorWithRed:0.35 green:0.95 blue:0.56 alpha:0.95];
     } else if (isRunning) {
-        subLabel.text = @"后台运行中";
+        subLabel.text = LCS(RunningBackground);
         subLabel.textColor = [UIColor colorWithRed:0.46 green:0.84 blue:1.0 alpha:0.92];
     } else if (isPinned) {
-        subLabel.text = @"已置顶 · 轻点启动";
+        subLabel.text = LCS(PinnedTapToOpen);
         subLabel.textColor = [UIColor colorWithRed:1.0 green:0.80 blue:0.36 alpha:0.88];
     } else {
-        subLabel.text = @"轻点启动";
+        subLabel.text = LCS(TapToOpen);
         subLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.45];
     }
     subLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
@@ -2616,8 +2617,8 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"液态边框与网格设置";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"完成"
+    self.title = LCS(SettingsTitle);
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:LCS(Done)
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(handleDone)];
@@ -2661,11 +2662,11 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)beadStyleOptions {
     return @[
-        @{@"id": @"minimalLine",  @"title": @"清透冰晶"},
-        @{@"id": @"glassCapsule", @"title": @"柔雾磨砂"},
-        @{@"id": @"neonGlow",     @"title": @"青紫流光"},
-        @{@"id": @"obsidianDot",  @"title": @"烟熏深玻"},
-        @{@"id": @"auroraPill",   @"title": @"极光幻彩"}
+        @{@"id": @"minimalLine",  @"title": LCS(StyleClearCrystal)},
+        @{@"id": @"glassCapsule", @"title": LCS(StyleSoftFrost)},
+        @{@"id": @"neonGlow",     @"title": LCS(StyleCyanVioletGlow)},
+        @{@"id": @"obsidianDot",  @"title": LCS(StyleSmokedGlass)},
+        @{@"id": @"auroraPill",   @"title": LCS(StyleAurora)}
     ];
 }
 
@@ -2673,7 +2674,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
     for (NSDictionary<NSString *, NSString *> *opt in [[self class] beadStyleOptions]) {
         if ([opt[@"id"] isEqualToString:styleId]) return opt[@"title"];
     }
-    return @"清透冰晶";
+    return LCS(StyleClearCrystal);
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -2691,19 +2692,19 @@ static void LCReleaseModalHostWindowIfUnused(void);
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return @"手势与液态边框";
-    if (section == 1) return @"抽屉网格布局";
-    return @"单开模式";
+    if (section == 0) return LCS(SectionGestures);
+    if (section == 1) return LCS(SectionGrid);
+    return LCS(SectionSingleApp);
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。";
+        return LCS(FooterGestures);
     }
     if (section == 1) {
-        return @"支持列表与 3/4/5 列切换及隐藏应用名；抽屉内长按应用可直接关闭对应进程。";
+        return LCS(FooterGrid);
     }
-    return @"开启后单开应用默认随系统重力感应与竖排锁自由旋转（可在抽屉内按单应用随时切换）。";
+    return LCS(FooterSingleApp);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -2712,19 +2713,19 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
     if (indexPath.section == 0) {
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"多任务形态";
-            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"侧边栏", @"卡片"]];
+            cell.textLabel.text = LCS(MultitaskStyle);
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[LCS(Sidebar), LCS(Cards)]];
             seg.selectedSegmentIndex = [_switcherForm isEqualToString:@"cards"] ? 1 : 0;
             [seg addTarget:self action:@selector(handleSwitcherFormChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = seg;
         } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"唤出方式";
-            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"液态边框", @"边缘手势"]];
+            cell.textLabel.text = LCS(OpenWith);
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[LCS(LiquidBorder), LCS(EdgeGesture)]];
             seg.selectedSegmentIndex = [_sidebarStyle isEqualToString:@"edgeSwipe"] ? 1 : 0;
             [seg addTarget:self action:@selector(handleSidebarStyleChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = seg;
         } else if (indexPath.row == 2) {
-            cell.textLabel.text = @"液态边框质感";
+            cell.textLabel.text = LCS(BorderStyle);
             UIButton *menuBtn = [UIButton buttonWithType:UIButtonTypeSystem];
             UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
             cfg.title = [self titleForBeadStyle:_beadStyle];
@@ -2762,7 +2763,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
             UIStackView *hStack = [[UIStackView alloc] init];
             hStack.axis = UILayoutConstraintAxisHorizontal;
             UILabel *titleLbl = [[UILabel alloc] init];
-            titleLbl.text = @"液态边框透明度";
+            titleLbl.text = LCS(BorderOpacity);
             titleLbl.font = [UIFont systemFontOfSize:16.0];
             UILabel *valLbl = [[UILabel alloc] init];
             valLbl.text = [NSString stringWithFormat:@"%d%%", (int)lroundf((float)_collapsedOpacity * 100.0f)];
@@ -2791,20 +2792,20 @@ static void LCReleaseModalHostWindowIfUnused(void);
         }
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"展示样式";
-            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"列表", @"3列", @"4列", @"5列"]];
+            cell.textLabel.text = LCS(Layout);
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[LCS(List), LCS(Columns3), LCS(Columns4), LCS(Columns5)]];
             seg.selectedSegmentIndex = (_gridColumns == 1) ? 0 : ((_gridColumns == 3) ? 1 : ((_gridColumns == 4) ? 2 : 3));
             [seg addTarget:self action:@selector(handleGridColumnsChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = seg;
         } else {
-            cell.textLabel.text = @"宫格显示应用名";
+            cell.textLabel.text = LCS(ShowAppNames);
             UISwitch *sw = [[UISwitch alloc] init];
             sw.on = _showAppNames;
             [sw addTarget:self action:@selector(handleShowNamesChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = sw;
         }
     } else {
-        cell.textLabel.text = @"单开默认随系统旋转";
+        cell.textLabel.text = LCS(FollowSystemRotation);
         UISwitch *sw = [[UISwitch alloc] init];
         sw.on = _defaultFollowRotate;
         [sw addTarget:self action:@selector(handleRotateDefaultChanged:) forControlEvents:UIControlEventValueChanged];
@@ -2966,7 +2967,7 @@ static void LCInspectAndAttachNavBarSettingsButtonInVC(UIViewController *vc) {
                 }
             }
             if (!alreadyAdded) {
-                UIBarButtonItem *btn = [[UIBarButtonItem alloc] initWithTitle:@"边框设置"
+                UIBarButtonItem *btn = [[UIBarButtonItem alloc] initWithTitle:LCS(BorderSettings)
                                                                         style:UIBarButtonItemStylePlain
                                                                        target:[LCSwitcherNavBarActionTarget sharedTarget]
                                                                        action:@selector(openBeadSettings)];
@@ -3221,7 +3222,7 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
     [self.view addSubview:_cardsScroll];
 
     _emptyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _emptyLabel.text = @"暂无运行中的应用";
+    _emptyLabel.text = LCS(NoRunningApps);
     _emptyLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     _emptyLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.45];
     _emptyLabel.textAlignment = NSTextAlignmentCenter;

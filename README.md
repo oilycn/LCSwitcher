@@ -52,6 +52,10 @@
 
 ---
 
+## 界面语言
+
+插件在运行时读取 `[NSLocale preferredLanguages]`：设备语言为中文（`zh` / `zh-Hans` / `zh-Hant` / 其他 `zh*`）时显示原文简体中文界面，其余语言默认显示英文。文案全部内置于 `LCSwitcherLocalization.h`，独立 `.dylib` 无需额外 `.bundle` / `.lproj`。新增语言时在该头文件中增加语言枚举、检测前缀和翻译表即可。
+
 ## 本地编译
 
 环境要求：macOS + Xcode Command Line Tools（含 iOS SDK 16.0+）。
