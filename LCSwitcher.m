@@ -4839,15 +4839,40 @@ static const CGFloat LCTaskCardHeaderHeight = 38.0;
 
         UIImage *icon = [self extractAppIconFromAppPath:fullPath plist:plist];
 
-        LCSwitcherAppInfo *info = [[LCSwitcherAppInfo alloc] initWithName:name
-                                                                   folderName:item
-                                                                     bundleId:bundleId
-                                                                      version:version
-                                                                     dataUUID:dataUUID
-                                                                      appPath:fullPath
-                                                                         icon:icon
-                                                                 isJITEnabled:isJIT];
-        [results addObject:info];
+        // Gnoix 多数据容器：一个 .app 多个容器时，每个容器一条入口（App · 容器名），
+        // dataUUID 分别指向各容器，运行状态/启动都按 dataUUID 区分。
+        NSArray *containers = [lcInfo[@"GnoixDataContainers"] isKindOfClass:[NSArray class]] ? lcInfo[@"GnoixDataContainers"] : @[];
+        NSMutableArray *validContainers = [NSMutableArray array];
+        for (id entry in containers) {
+            if ([entry isKindOfClass:[NSDictionary class]] && [entry[@"uuid"] isKindOfClass:[NSString class]] && [entry[@"uuid"] length]) {
+                [validContainers addObject:entry];
+            }
+        }
+        if (validContainers.count > 1) {
+            for (NSDictionary *entry in validContainers) {
+                NSString *cname = [entry[@"name"] isKindOfClass:[NSString class]] ? [entry[@"name"] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
+                if (!cname.length) cname = @"数据容器";
+                LCSwitcherAppInfo *info = [[LCSwitcherAppInfo alloc] initWithName:[NSString stringWithFormat:@"%@ · %@", name, cname]
+                                                                           folderName:item
+                                                                             bundleId:bundleId
+                                                                              version:version
+                                                                             dataUUID:entry[@"uuid"]
+                                                                              appPath:fullPath
+                                                                                 icon:icon
+                                                                         isJITEnabled:isJIT];
+                [results addObject:info];
+            }
+        } else {
+            LCSwitcherAppInfo *info = [[LCSwitcherAppInfo alloc] initWithName:name
+                                                                       folderName:item
+                                                                         bundleId:bundleId
+                                                                          version:version
+                                                                         dataUUID:dataUUID
+                                                                          appPath:fullPath
+                                                                             icon:icon
+                                                                     isJITEnabled:isJIT];
+            [results addObject:info];
+        }
     }
 
     [results sortUsingComparator:^NSComparisonResult(LCSwitcherAppInfo *obj1, LCSwitcherAppInfo *obj2) {
